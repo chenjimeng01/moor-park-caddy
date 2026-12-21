@@ -18,6 +18,12 @@ them, so they do not follow you to another phone or browser.
   middle (9–12 yards).
 - **GPS** – live yardage to the front, middle and back of the green on every hole.
   *Measure a shot* shows how far you have walked from where you hit.
+- **Hole map** – every hole drawn from OpenStreetMap (fairway, bunkers, water,
+  tees, green) with the game plan's landing spots. Drag the ring or tap the map to
+  measure to any spot: distance from the tee (or from you with GPS on), distance
+  left, and the club that fits.
+- **Yardage book** – front, middle and back of the green, and the reach and carry
+  yardage for each bunker and water hazard, from the tee or from your GPS position.
 - **Conditions** – wind, temperature, rain and ground (muddy, soft, normal, firm,
   tight). *Get live weather* fills these in from Open-Meteo for Moor Park and
   suggests the ground from the last three days of rain. With GPS on, the compass
@@ -36,6 +42,7 @@ GPS needs the site to be served over https (GitHub Pages is).
 | `styles.css` | Styling |
 | `data.js` | Scorecard, hole notes and the club list. Edit this when the card changes. |
 | `greens.js` | Centre, front and back of each green, from OpenStreetMap |
+| `holemaps.js` | Centre line and map shapes for each hole, from OpenStreetMap |
 | `app.js` | Advice logic, rendering and saved state |
 
 ## Sources and limits
@@ -48,5 +55,6 @@ The distance adjustments are rules of thumb: about 1% per mph into the wind, 0.5
 per mph downwind, 1% per 5°C away from 20°C, 2% in rain, 4% per step of slope and
 5–15% from rough. Ground changes how far the ball runs: none in mud, most on tight
 turf. Green positions and depths come from OpenStreetMap (© OpenStreetMap contributors,
-ODbL) and have not been checked on the ground. GPS gives the green, not the pin. The site has no course map, so it does not know
-distances to bunkers or other hazards. This is an unofficial guide.
+ODbL) and have not been checked on the ground. GPS gives the green, not the pin. The tee marker on the map is placed the card yardage back from the green along the
+hole's centre line, so tee-based hazard numbers are approximate; GPS numbers are
+not. Out of bounds and trees are not mapped. This is an unofficial guide.
