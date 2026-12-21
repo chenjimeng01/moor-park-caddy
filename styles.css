@@ -16,7 +16,7 @@
 * { box-sizing: border-box; }
 html { background: var(--green-900); -webkit-text-size-adjust: 100%; }
 body { margin: 0; font-family: var(--sans); color: var(--ink); line-height: 1.45; }
-button, input { font: inherit; color: inherit; }
+button, input, label { font: inherit; color: inherit; touch-action: manipulation; }
 button { cursor: pointer; -webkit-tap-highlight-color: transparent; }
 button:disabled { cursor: default; opacity: .4; }
 :focus-visible { outline: 3px solid var(--brass); outline-offset: 2px; }
@@ -193,6 +193,13 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
 .clubs input::placeholder { color: #9aa398; font-weight: 500; }
 .form .muted { margin-top: 10px; }
 .form .btn { margin-top: 16px; }
+
+.savebar { display: grid; gap: 10px; }
+#toast { position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); z-index: 9;
+  background: var(--ink); color: #fff; padding: 11px 18px; border-radius: 99px; font-size: .9rem; font-weight: 600;
+  opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: 90vw; text-align: center; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+@media (prefers-reduced-motion: reduce) { #toast { transition: none; } }
 
 /* ---------- footer & tabs ---------- */
 .foot { padding: 6px 20px 18px; font-size: .74rem; color: var(--muted); text-align: center; }

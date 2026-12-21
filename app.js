@@ -24,7 +24,11 @@
   /* per-shot inputs, reset on each hole */
   let shot = { dist: 150, lie: 'fairway', slope: 0, touched: false };
 
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { /* private mode */ } };
+  let storageOk = true, savedAt = 0;
+  const save = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(S)); storageOk = localStorage.getItem(KEY) != null; }
+    catch { storageOk = false; }
+  };
 
   /* ---------- course helpers ---------- */
   const tee = () => TEES.find(t => t.id === S.tee);
@@ -443,6 +447,11 @@
       <p class="muted">Tick the clubs you carry and enter your own carry distance in yards. Blank uses an estimate for your handicap. The putter is always in the bag.</p>
       ${list}
       <button class="btn ghost wide" data-act="resetbag">Reset to the standard set</button>
+    </section>
+    <section class="savebar">
+      ${storageOk ? `<p id="savenote" class="muted centre">${savedAt ? 'Saved on this device ✓' : 'Changes save on this device as you make them.'}</p>`
+        : `<p class="callout" role="alert">This browser is not letting the site store anything (private browsing or blocked site data), so your handicap and distances will be lost when you close the page.</p>`}
+      <button class="btn wide" data-act="savebag">Save and go to the caddy</button>
     </section>`;
   }
 
@@ -535,11 +544,11 @@
 
   /* ---------- events ---------- */
   const actions = {
-    tab: v => { S.tab = v; render(false); },
+    tab: v => { if (v !== S.tab) history.pushState({ tab: v }, ''); S.tab = v; render(false); },
     hole: v => goHole(+v),
     prev: () => goHole(S.hole - 1),
     next: () => goHole(S.hole + 1),
-    setup: () => { S.welcomed = true; S.tab = 'bag'; render(false); },
+    setup: () => { S.welcomed = true; history.pushState({ tab: 'bag' }, ''); S.tab = 'bag'; render(false); },
     dismiss: () => { S.welcomed = true; render(true); },
     wind: v => { S.wind = Math.max(0, Math.min(40, S.wind + +v)); syncShot(); render(true); },
     windDir: v => { S.windDir = v; S.windFrom = null; syncShot(); render(true); },
@@ -562,7 +571,8 @@
     },
     hcp: v => { S.hcp = Math.max(0, Math.min(54, S.hcp + +v)); S.welcomed = true; render(true); },
     tee: v => { S.tee = v; S.welcomed = true; render(true); },
-    resetbag: () => { S.bag = [...DEFAULT_BAG]; S.carry = {}; render(true); },
+    resetbag: () => { if (confirm('Reset your clubs and distances to the standard set?')) { S.bag = [...DEFAULT_BAG]; S.carry = {}; render(true); } },
+    savebag: () => { commitFields(); S.welcomed = true; save(); goHole(S.hole); toast(storageOk ? 'Saved: handicap ' + S.hcp + ', ' + (S.bag.length + 1) + ' clubs' : 'Could not save on this device'); },
     newround: () => { if (confirm('Clear all scores and start a new round?')) { S.scores = {}; S.pins = {}; S.hole = 0; goHole(0); } },
   };
   document.addEventListener('click', e => {
@@ -572,21 +582,54 @@
   document.addEventListener('keydown', e => {
     if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr[data-act]')) { e.preventDefault(); e.target.click(); }
   });
-  document.addEventListener('input', e => { if (e.target.id === 'distrange') setDist(+e.target.value); });
-  document.addEventListener('change', e => {
-    const t = e.target;
-    if (t.id === 'hcp') { S.hcp = Math.max(0, Math.min(54, Math.round(+t.value) || 0)); S.welcomed = true; render(true); }
-    else if (t.dataset.club) {
-      const id = t.dataset.club;
-      S.bag = t.checked ? [...S.bag, id] : S.bag.filter(x => x !== id);
-      S.welcomed = true; render(true);
+  /* Typed fields save on every keystroke and never redraw the page, so the
+     field being typed in (or the one tapped next) is never thrown away. */
+  function readField(t) {
+    if (t.id === 'hcp') {
+      if (t.value === '') return false;
+      S.hcp = Math.max(0, Math.min(54, Math.round(+t.value) || 0));
+      document.querySelectorAll('[data-carry]').forEach(el => { el.placeholder = estCarry(CLUBS.find(c => c.id === el.dataset.carry)); });
+      const chip = $('.teechip'); if (chip) chip.lastChild.textContent = `${tee().name} · ${S.hcp}`;
     } else if (t.dataset.carry) {
       const n = Math.round(+t.value);
       if (n >= 10 && n <= 400) S.carry[t.dataset.carry] = n; else delete S.carry[t.dataset.carry];
-      S.welcomed = true; render(true);
+    } else return false;
+    S.welcomed = true; save(); savedAt = Date.now();
+    const note = $('#savenote'); if (note) note.textContent = 'Saved on this device ✓';
+    return true;
+  }
+  const commitFields = () => document.querySelectorAll('#hcp, [data-carry]').forEach(readField);
+  document.addEventListener('input', e => {
+    if (e.target.id === 'distrange') setDist(+e.target.value); else readField(e.target);
+  });
+  document.addEventListener('change', e => {
+    const t = e.target;
+    /* tidy an out-of-range entry, but only after focus has settled: rewriting a
+       field while focus is moving stops the next field accepting input */
+    const tidy = v => { if (t.value !== String(v)) setTimeout(() => { if (document.activeElement !== t) t.value = v; }, 0); };
+    if (t.id === 'hcp') { readField(t); tidy(S.hcp); }
+    else if (t.dataset.carry) { readField(t); tidy(S.carry[t.dataset.carry] || ''); }
+    else if (t.dataset.club) {
+      commitFields();
+      const id = t.dataset.club;
+      S.bag = t.checked ? [...S.bag, id] : S.bag.filter(x => x !== id);
+      S.welcomed = true; savedAt = Date.now(); render(true);
     }
   });
+  /* tapping a filled-in number selects it, so typing replaces it */
+  document.addEventListener('focusin', e => { if (e.target.matches('#hcp, [data-carry]')) setTimeout(() => { try { e.target.select(); } catch { /* not selectable */ } }, 0); });
+  window.addEventListener('pagehide', () => { commitFields(); save(); });
+  window.addEventListener('popstate', e => { S.tab = (e.state && e.state.tab) || 'caddy'; render(false); });
 
+  let toastTimer = 0;
+  function toast(msg) {
+    let el = $('#toast');
+    if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.textContent = msg; el.className = 'show';
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.className = ''; }, 2600);
+  }
+
+  history.replaceState({ tab: 'caddy' }, '');
   goHole(S.hole);
   window.__caddy = { S, plan, recommend, playsLike, bag, totals, windParts, airFactor };
 })();
