@@ -10,6 +10,10 @@ them, so they do not follow you to another phone or browser.
 
 ## What it does
 
+Built for a phone on the course. The Caddy screen puts the numbers you need for the
+next shot at the top (front, middle and back of the green, the flag, the club) and
+folds everything else away under one-line headings.
+
 - **Caddy** – for each hole: par, yardage, stroke index and the shots you receive;
   notes on the tee shot and the green; a game plan with a club for every shot; and a
   shot calculator that turns a distance, lie, slope and conditions into a club.
