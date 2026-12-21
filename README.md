@@ -43,9 +43,12 @@ folds everything else away under one-line headings.
   map, yardage book) and hides club advice, the game plan, plays-like numbers and
   conditions, in line with Rule 4.3 of the Rules of Golf. A competition's local
   rules can still ban distance devices altogether.
-- **Your shot starts on the tee** – every hole opens on its first shot: the club
-  for the tee, how far it goes today against its stock carry, and what it leaves.
-  *Next shot* moves on to the lay-up or approach; with GPS on it follows you.
+- **Game plan at the centre** – the main card is the plan for the hole as a row of
+  shots (for example Driver 233 → 7 Iron 131) with the score it sets up. Tap a shot
+  to see it: the caddy's note for that shot, any bunker or water its landing
+  distance can reach, the club, and what today's conditions add or take off.
+  Change the distance or lie, pick a spot on the map, or turn on GPS, and the plan
+  restarts from where you are.
 - **Swipe between holes** – swipe left for the next hole and right for the
   previous one (not on the hole map, where the ring is dragged). Once the hole
   panel scrolls out of sight, a slim bar under the header keeps the hole number,

@@ -40,7 +40,7 @@
   if (typeof GREENS !== 'undefined') S.greens = {};
 
   /* per-shot inputs, reset on each hole */
-  let shot = { dist: 150, lie: 'fairway', slope: 0, touched: false };
+  let shot = { dist: 150, lie: 'fairway', slope: 0, step: 0, touched: false };
 
   let storageOk = true, savedAt = 0;
   const save = () => {
@@ -330,43 +330,63 @@
     </header>`;
   }
 
-  function stepRow(s, n) {
-    const club = s.rec ? s.rec.club : s.club;
-    const how = s.rec ? s.rec.how : s.how;
-    let meta;
-    if (s.rec) {
-      const plays = Math.round(s.need);
-      meta = L(`${s.dist} yd${plays !== s.dist ? ` · plays ${plays}` : ''}`, `${s.dist} 码${plays !== s.dist ? ` · 相当于 ${plays}` : ''}`);
-    } else meta = L(`${s.dist} yd · leaves ${s.left}`, `${s.dist} 码 · 剩 ${s.left}`);
-    const a = aim(s.dist);
-    return `<li>
-      <span class="n">${n}</span>
-      <div><small>${s.label}</small><strong>${club ? esc(cn(club)) : '—'}</strong>
-        <em>${[how, a].filter(Boolean).join(' · ')}</em></div>
-      <span class="yd">${meta}</span>
-    </li>`;
+  /* The plan on show and the shot within it. The plan runs from where you are
+     (shot.dist, shot.lie); shot.step picks one of its shots to look at. */
+  function cur() {
+    const rt = route(S.hole, shot.dist, shot.lie, shot.slope);
+    if (!rt) return null;
+    const k = Math.max(0, Math.min(shot.step || 0, rt.steps.length - 1)), s = rt.steps[k];
+    return { rt, k, s, dist: k ? rt.steps[k - 1].left : shot.dist, lie: s.lie, slope: k ? (HOLES[S.hole].slope || 0) : shot.slope };
   }
-
-  function planCard(i) {
-    const p = plan(i);
-    if (!p) return `<section class="card"><h2>${L('Game plan', '打法计划')}</h2><p class="muted">${L('Add some clubs in Bag to get a plan.', '请先在“球包”里添加球杆，才能生成计划。')}</p></section>`;
-    const Y = yards(i);
-    const bar = p.steps.map((s, k) => `<span style="flex:${Math.max(s.dist, Y * 0.08)}" class="${k === p.steps.length - 1 ? 'last' : ''}"><b>${esc((s.rec ? s.rec.club : s.club).short)}</b></span>`).join('');
+  /* on the tee: a tee lie within 30 yd of the card yardage (GPS rarely matches it exactly) */
+  const atTee = () => shot.lie === 'tee' && Math.abs(shot.dist - yards(S.hole)) <= 30;
+  /* planning from a new spot: the plan restarts there */
+  function rebase(dist, lie, slope) {
+    shot.dist = Math.max(5, Math.min(MAXD, Math.round(dist))); shot.lie = lie; shot.slope = slope; shot.step = 0; shot.touched = true;
+  }
+  function goalText(i, p) {
     const sh = shotsOn(i), target = par(i) + sh, reg = p.on + 2;
-    let goal;
-    if (reg <= par(i)) goal = L(`On in ${p.on} and two putts is a ${scoreName(i, reg).toLowerCase()}${sh ? `, net ${scoreName(i, reg - sh).toLowerCase()}` : ''}.`,
+    if (reg <= par(i)) return L(`On in ${p.on} and two putts is a ${scoreName(i, reg).toLowerCase()}${sh ? `, net ${scoreName(i, reg - sh).toLowerCase()}` : ''}.`,
       `${p.on} 杆上果岭加两推是${scoreName(i, reg)}${sh ? `，净杆${scoreName(i, reg - sh)}` : ''}。`);
-    else if (reg <= target) goal = L(`On in ${p.on} and two putts makes ${reg}, which is a net ${scoreName(i, reg - sh).toLowerCase()} with your ${sh === 1 ? 'shot' : sh + ' shots'}.`,
+    if (reg <= target) return L(`On in ${p.on} and two putts makes ${reg}, which is a net ${scoreName(i, reg - sh).toLowerCase()} with your ${sh === 1 ? 'shot' : sh + ' shots'}.`,
       `${p.on} 杆上果岭加两推共 ${reg} 杆，算上你的 ${sh} 杆让杆，净杆是${scoreName(i, reg - sh)}。`);
-    else goal = L(`This plays as a ${p.on}-shot hole for you. Two putts makes ${reg}; keep the big number off the card.`,
+    return L(`This plays as a ${p.on}-shot hole for you. Two putts makes ${reg}; keep the big number off the card.`,
       `对你来说，这个洞要 ${p.on} 杆上果岭。加两推共 ${reg} 杆；别让大数字上记分卡。`);
-    const extra = p.twoShot ? `<p class="callout">${L(`In range in two. The safer play is a lay-up to ${p.leave} yd for a full ${esc(p.wedge.name)}.`, `两杆可以攻上果岭。更稳妥的打法是过渡到 ${p.leave} 码，留一支全挥${esc(cn(p.wedge))}。`)}</p>` : '';
-    return `<section class="card plan">
-      <h2>${L('Game plan', '打法计划')}</h2>
-      <div class="bar" aria-hidden="true"><i class="teepeg"></i>${bar}<i class="pin"></i></div>
-      <ol>${p.steps.map((s, k) => stepRow(s, k + 1)).join('')}</ol>
-      ${extra}<p class="goal">${goal}</p>
-    </section>`;
+  }
+  /* the plan as a row of steps: tap one to see that shot */
+  function planHead() {
+    const c = cur();
+    if (!c) return '';
+    const tee = atTee(), p = c.rt;
+    const steps = p.steps.map((s, k) => {
+      const club = s.rec ? s.rec.club : s.club;
+      return `<button data-act="step" data-v="${k}" aria-pressed="${k === c.k}"><small>${k + 1} · ${s.label}</small><strong>${club ? esc(cn(club)) : '—'}</strong><span>${s.dist} ${L('yd', '码')}</span></button>`;
+    }).join('<i aria-hidden="true">›</i>');
+    return `<div class="steps" role="group" aria-label="${L('Shots in the plan', '计划中的每一杆')}">${steps}</div>
+      <p class="goal">${tee ? goalText(S.hole, p) : toGreen() != null && toGreen() <= 900 ? L('Planned from your GPS position.', '根据你的 GPS 位置计划。') : `${L('Planned from where you are.', '从你现在的位置重新计划。')} <button class="link inline" data-act="fromtee">${L('Back to the tee plan', '回到开球计划')}</button>`}</p>
+      ${tee && p.twoShot ? `<p class="callout">${L(`In range in two. The safer play is a lay-up to ${p.leave} yd for a full ${esc(p.wedge.name)}.`, `两杆可以攻上果岭。更稳妥的打法是过渡到 ${p.leave} 码，留一支全挥${esc(cn(p.wedge))}。`)}</p>` : ''}`;
+  }
+  /* where the shot on show is played from, on the map */
+  function shotOrigin(g, c) {
+    if (c.k === 0) { const o = mapOrigin(g); if (o.gps || atTee()) return o; }
+    return { pt: along(g.play, Math.max(0, (yards(S.hole) - c.dist) / YD)), gps: true };
+  }
+  /* what the caddy would say before this shot: the hole note, and the trouble in range */
+  function caddySays(c) {
+    const h = holeText(S.hole), g = geo(), out = [], last = !!c.s.rec;
+    if (c.k === 0 && atTee()) out.push(h.tee);
+    if (last) out.push(h.approach);
+    if (g) {
+      const hz = hazards(g, shotOrigin(g, c)), side = x => L(x === 'centre' ? 'in the middle' : x, HZ_ZH[x]);
+      if (!last) {
+        hz.filter(x => x.reach <= c.s.dist + 8 && x.carry >= c.s.dist - 8).slice(0, 2).forEach(x => out.push(
+          `<b>${L(`In range: ${x.what.toLowerCase()} ${side(x.side)} at ${x.reach}–${x.carry} yd.`, `注意落点：${HZ_ZH[x.side]}侧${HZ_ZH[x.what]}，${x.reach}–${x.carry} 码。`)}</b>`));
+      } else {
+        const sides = ['left', 'centre', 'right'].filter(sd => hz.some(x => x.what === 'Greenside bunker' && x.side === sd));
+        if (sides.length) out.push(`<b>${L(`Bunkers by the green: ${sides.map(side).join(', ')}.`, `果岭边沙坑：${sides.map(x => HZ_ZH[x]).join('、')}。`)}</b>`);
+      }
+    }
+    return out.length ? `<div class="say">${out.map(x => `<p>${x}</p>`).join('')}</div>` : '';
   }
 
   function shotResult() {
@@ -374,12 +394,12 @@
       const d = toPin(shot.dist);
       return `<div class="rec comp"><div><small>${L(`${pin().name} flag · ${pin().where} pin`, `${pin().zh} · ${pin().wzh}旗位`)}</small><strong>${d} ${L('yd', '码')}</strong><span>${pinOff() ? L(`${Math.abs(pinOff())} yd ${pinOff() > 0 ? 'past' : 'short of'} the middle`, `比果岭中心${pinOff() > 0 ? '远' : '近'} ${Math.abs(pinOff())} 码`) : L('the middle of the green', '果岭中心')}</span></div></div>`;
     }
-    const rt = route(S.hole, shot.dist, shot.lie, shot.slope), s = rt && rt.steps[0];
+    const c = cur(), s = c && c.s;
     if (!s || (s.rec === null)) return `<p class="muted">${L('Add some clubs in Bag to get a recommendation.', '请先在“球包”里添加球杆，才能给出建议。')}</p>`;
     if (!s.rec) {
       /* a tee shot or lay-up: the green is not on from here */
       const lg = clubLedger(s.club, s.lie), a = aim(s.dist), eased = s.dist < lg.goes - 5;
-      return `<div class="rec">
+      return `${caddySays(c)}<div class="rec">
         <div><small>${[s.label, s.how].filter(Boolean).join(' · ')}</small><strong>${esc(cn(s.club))}</strong><span>${L(`stock ${s.club.yd} yd`, `标准 ${s.club.yd} 码`)}</span></div>
         <div class="plays"><small>${L('Leaves', '剩余')}</small><strong>${s.left}</strong><span>${L('yd to the middle', '码到果岭中心')}</span></div>
       </div>
@@ -391,11 +411,11 @@
       ${eased ? `<p class="detail">${L(`Play it ${s.dist} yd, short of a full one, to leave your number.`, `收着打 ${s.dist} 码，不用全挥，留下顺手的距离。`)}</p>` : ''}
       ${a ? `<p class="aim">${L(`${a} for the crosswind`, `${a}，修正侧风`)}</p>` : ''}
       ${groundTip() && s.lie !== 'tee' ? `<p class="detail">${groundTip()}</p>` : ''}
-      <button class="mini next" data-act="nextshot" data-v="${s.left}">${L(`Next shot: ${s.left} yd left →`, `下一杆：还剩 ${s.left} 码 →`)}</button>`;
+      <button class="mini next" data-act="nextshot">${L(`Next shot: ${s.left} yd left →`, `下一杆：还剩 ${s.left} 码 →`)}</button>`;
     }
-    const d = toPin(shot.dist), r = s.rec;
-    const lg = ledger(d, shot.lie, shot.slope), plays = lg.plays, diff = plays - d, a = aim(d);
-    return `<div class="rec">
+    const d = toPin(c.dist), r = s.rec;
+    const lg = ledger(d, c.lie, c.slope), plays = lg.plays, diff = plays - d, a = aim(d);
+    return `${caddySays(c)}<div class="rec">
       <div><small>${r.how}</small><strong>${esc(cn(r.club))}</strong><span>${L(`stock ${r.club.yd} yd`, `标准 ${r.club.yd} 码`)}</span></div>
       <div class="plays"><small>${L('Plays like', '等效距离')}</small><strong>${plays}</strong><span>${diff ? L((diff > 0 ? '+' : '−') + Math.abs(diff) + ' yd today', '今天 ' + (diff > 0 ? '+' : '−') + Math.abs(diff) + ' 码') : L('true yardage', '实际码数')}</span></div>
     </div>
@@ -406,7 +426,7 @@
     </ul>
     ${a ? `<p class="aim">${L(`${a} for the crosswind`, `${a}，修正侧风`)}</p>` : ''}
     ${r.detail ? `<p class="detail">${esc(r.detail)}</p>` : ''}
-    ${groundTip() && shot.lie !== 'tee' ? `<p class="detail">${groundTip()}</p>` : ''}`;
+    ${groundTip() && c.lie !== 'tee' ? `<p class="detail">${groundTip()}</p>` : ''}`;
   }
 
   const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
@@ -525,12 +545,9 @@
     return { pt: g.tee, gps: false };
   }
   function landings(g) {
-    const p = plan(S.hole); if (!p) return [];
-    let cum = 0;
-    return p.steps.map((s, k) => {
-      cum += (s.centre != null ? s.centre : s.dist) / YD;
-      return { pt: k === p.steps.length - 1 ? g.green : along(g.play, cum), club: (s.rec ? s.rec.club : s.club) };
-    });
+    const c = cur(); if (!c) return [];
+    const Y = yards(S.hole) / YD;
+    return c.rt.steps.map(s => ({ pt: s.left ? along(g.play, Math.max(0, Y - s.left / YD)) : g.green, club: (s.rec ? s.rec.club : s.club) }));
   }
   function target(g) {
     const key = g.key;
@@ -538,7 +555,8 @@
     if (!tgt.moved) {
       /* in competition mode the ring must not start on a club-based landing spot */
       const l = S.comp ? [] : landings(g);
-      tgt.pt = l.length ? l[0].pt : par(S.hole) === 3 ? g.green : along(g.play, yards(S.hole) / YD * 0.55);
+      const c = l.length ? cur() : null;
+      tgt.pt = l.length ? (l[c ? c.k : 0] || l[0]).pt : par(S.hole) === 3 ? g.green : along(g.play, yards(S.hole) / YD * 0.55);
     }
     return tgt.pt;
   }
@@ -566,11 +584,11 @@
     }
     return `<p class="nums">${L(`<span><b>${d1}</b> yd ${from}</span><span><b>${d2}</b> yd left to the middle</span>`, `<span>${from} <b>${d1}</b> 码</span><span>到果岭中心还剩 <b>${d2}</b> 码</span>`)}</p>
       ${S.comp ? '' : `<p class="mapclub">${club}</p>`}
-      ${d2 > 12 && d2 <= 300 ? `<button class="mini" data-act="usemap" data-v="${d2}">${L(`Use ${d2} yd in the shot calculator`, `把 ${d2} 码用于击球计算`)}</button>` : ''}`;
+      ${d2 > 12 && d2 <= 300 ? `<button class="mini" data-act="usemap" data-v="${d2}">${L(`Plan from this spot: ${d2} yd left`, `从这里重新计划：还剩 ${d2} 码`)}</button>` : ''}`;
   }
   function overlay(g) {
     const o = mapOrigin(g), t = target(g), l = landings(g);
-    const path = [g.tee, ...l.map(x => x.pt)].map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
+    const c = cur(), path = [c ? shotOrigin(g, { ...c, k: 0, dist: shot.dist }).pt : g.tee, ...l.map(x => x.pt)].map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
     return `${S.comp ? '' : `<polyline class="planline" points="${path}"/>`}
       ${(S.comp ? [] : l.slice(0, -1)).map((x, k) => `<g class="land"><circle cx="${x.pt[0].toFixed(1)}" cy="${x.pt[1].toFixed(1)}" r="5.5"/><text x="${x.pt[0].toFixed(1)}" y="${(x.pt[1] + 2.6).toFixed(1)}">${k + 1}</text></g>`).join('')}
       <line id="aim1" class="aimline" x1="${o.pt[0].toFixed(1)}" y1="${o.pt[1].toFixed(1)}" x2="${t[0].toFixed(1)}" y2="${t[1].toFixed(1)}"/>
@@ -682,8 +700,7 @@
     const m = mapped(), live = toGreen() != null && toGreen() <= 900 && m && !S.greens[i];
     const half = m ? Math.round(m.depth / 2) : 14;
     const fmb = live ? [yardsBetween(gps.pos, m.f), toGreen(), yardsBetween(gps.pos, m.b)] : [yards(i) - half, yards(i), yards(i) + half];
-    const g = geo(), p = plan(i);
-    const planDigest = p ? p.steps.map(s => (s.rec ? s.rec.club : s.club).short).join(' → ') : '';
+    const g = geo(), now = cur() || { dist: shot.dist, lie: shot.lie, slope: shot.slope };
     const hz = g ? hazards(g, mapOrigin(g)).length : 0;
     const net = Math.round((airFactor() - 1) * 100);
     const condDigest = `${S.wind ? S.wind + ' mph' : L('Calm', '无风')} · ${S.temp}°C${S.rain ? L(' · rain', ' · 雨') : ''} · ${L(S.ground, GROUND_ZH[S.ground])}${net ? ` · <b class="${net > 0 ? 'up' : 'down'}">${net > 0 ? '+' : '−'}${Math.abs(net)}%</b>` : ''}`;
@@ -709,17 +726,18 @@
     </section>
 
     <section class="card shot">
-      <h2>${L('Your shot', '这一杆')}</h2>
+      <h2>${S.comp ? L('Your shot', '这一杆') : L('Game plan', '打法计划')}</h2>
+      ${S.comp ? '' : `<div id="planhead">${planHead()}</div>`}
+      <div id="shotresult" aria-live="polite">${shotResult()}</div>
       <div id="gpsbox">${gpsBox()}</div>
       <div class="dist">
         <button data-act="dist" data-v="-10" aria-label="${L('10 yards less', '减 10 码')}">−10</button><button data-act="dist" data-v="-1" aria-label="${L('1 yard less', '减 1 码')}">−1</button>
         <output id="distout">${distText()}</output>
         <button data-act="dist" data-v="1" aria-label="${L('1 yard more', '加 1 码')}">+1</button><button data-act="dist" data-v="10" aria-label="${L('10 yards more', '加 10 码')}">+10</button>
       </div>
-      <div id="shotresult" aria-live="polite">${shotResult()}</div>
-      <input id="distrange" type="range" min="5" max="${MAXD}" value="${shot.dist}" aria-label="${L('Distance to the middle of the green in yards', '到果岭中心的距离（码）')}">
-      ${S.comp ? '' : `<div class="row"><label>${L('Lie', '球位')}</label>${seg('lie', shot.lie, [['tee', L('Tee', '球座')], ['fairway', L('Fairway', '球道')], ['rough', L('Rough', '长草')], ['deep', L('Deep', '深草')], ['bunker', L('Sand', '沙坑')]])}</div>
-      <div class="row"><label>${L('Slope', '坡度')}</label>${seg('slope', shot.slope, [[-2, '↓↓', L('Steeply downhill', '大下坡')], [-1, '↓', L('Downhill', '下坡')], [0, L('Level', '平')], [1, '↑', L('Uphill', '上坡')], [2, '↑↑', L('Steeply uphill', '大上坡')]])}</div>`}
+      <input id="distrange" type="range" min="5" max="${MAXD}" value="${now.dist}" aria-label="${L('Distance to the middle of the green in yards', '到果岭中心的距离（码）')}">
+      ${S.comp ? '' : `<div class="row"><label>${L('Lie', '球位')}</label>${seg('lie', now.lie, [['tee', L('Tee', '球座')], ['fairway', L('Fairway', '球道')], ['rough', L('Rough', '长草')], ['deep', L('Deep', '深草')], ['bunker', L('Sand', '沙坑')]])}</div>
+      <div class="row"><label>${L('Slope', '坡度')}</label>${seg('slope', now.slope, [[-2, '↓↓', L('Steeply downhill', '大下坡')], [-1, '↓', L('Downhill', '下坡')], [0, L('Level', '平')], [1, '↑', L('Uphill', '上坡')], [2, '↑↑', L('Steeply uphill', '大上坡')]])}</div>`}
     </section>
     ${S.comp ? '' : fold(condCard(), 'cond', condDigest)}
 
@@ -733,7 +751,6 @@
     </section>
 
     ${fold(mapCard(), 'map', '', true)}
-    ${S.comp ? '' : fold(planCard(i), 'plan', planDigest)}
     ${fold(bookCard(), 'book', hz ? L(hz + (hz === 1 ? ' hazard' : ' hazards'), hz + ' 处障碍') : '')}
     ${fold(`<section class="card notes">
       <h2>${L('Caddy’s notes', '球童笔记')}</h2>
@@ -830,6 +847,8 @@
     /* keep the current hole in the middle of the row of hole buttons */
     const cur = $('.strip [aria-current="true"]');
     if (cur) { const s = cur.parentNode; s.scrollLeft += cur.getBoundingClientRect().left - s.getBoundingClientRect().left - (s.clientWidth - cur.offsetWidth) / 2; }
+    const st = $('.steps [aria-pressed="true"]');
+    if (st) { const s = st.parentNode; s.scrollLeft += st.getBoundingClientRect().left - s.getBoundingClientRect().left - (s.clientWidth - st.offsetWidth) / 2; }
     syncBar();
     save();
   }
@@ -841,17 +860,21 @@
   const autoLie = d => (d >= yards(S.hole) - 30 ? 'tee' : 'fairway');
   function goHole(i, dir) {
     S.hole = Math.max(0, Math.min(17, i)); S.tab = 'caddy';
-    shot = { dist: startDist(), lie: 'tee', slope: HOLES[S.hole].slope || 0 };
+    shot = { dist: startDist(), lie: 'tee', slope: HOLES[S.hole].slope || 0, step: 0 };
     const d = toGreen();
     if (d != null && d <= 900) { shot.dist = Math.max(5, Math.min(MAXD, d)); shot.touched = true; if (!shot.lieSet) shot.lie = autoLie(d); }
     render(false);
     if (dir) $('main').classList.add(dir === 'next' ? 'from-right' : 'from-left');
   }
-  const distText = () => L(`<strong>${shot.dist}</strong> yd to middle of green`, `<strong>${shot.dist}</strong> 码 · 到果岭中心`);
+  const nowDist = () => { const c = S.comp ? null : cur(); return c ? c.dist : shot.dist; };
+  const distText = () => L(`<strong>${nowDist()}</strong> yd to middle of green`, `<strong>${nowDist()}</strong> 码 · 到果岭中心`);
+  /* a new distance means a new spot: the plan restarts from there */
   function setDist(v) {
-    shot.dist = Math.max(5, Math.min(MAXD, Math.round(v))); shot.touched = true;
+    const c = S.comp ? null : cur();
+    rebase(v, c ? c.lie : shot.lie, c ? c.slope : shot.slope);
     $('#distout').innerHTML = distText();
     $('#distrange').value = shot.dist;
+    const head = $('#planhead'); if (head) head.innerHTML = planHead();
     $('#shotresult').innerHTML = shotResult();
   }
 
@@ -893,7 +916,10 @@
   let lastDraw = 0, drawTimer = 0;
   function onFix(force) {
     const d = toGreen();
-    if (d != null && d <= 900) { shot.dist = Math.max(5, Math.min(MAXD, d)); shot.touched = true; if (!shot.lieSet) shot.lie = autoLie(d); }
+    if (d != null && d <= 900) {
+      if (Math.abs(d - (shot.stepAt == null ? d : shot.stepAt)) > 20) { shot.step = 0; shot.stepAt = d; }
+      shot.dist = Math.max(5, Math.min(MAXD, d)); shot.touched = true; if (!shot.lieSet) shot.lie = autoLie(d);
+    }
     const el = document.activeElement, busy = el && el.matches && el.matches('input');
     clearTimeout(drawTimer);
     if (S.tab !== 'caddy' || !gps.on) return;
@@ -941,9 +967,11 @@
     gps: () => (gps.on ? stopGps() : startGps()),
     markgreen: () => { if (gps.pos) { S.greens[S.hole] = gps.pos.map(n => +n.toFixed(6)); onFix(true); } },
     markball: () => { gps.mark = gps.mark ? null : gps.pos; render(true); },
-    lie: v => { shot.lie = v; shot.lieSet = true; render(true); },
-    slope: v => { shot.slope = +v; render(true); },
-    dist: v => setDist(shot.dist + +v),
+    lie: v => { const c = cur(); rebase(c ? c.dist : shot.dist, v, c ? c.slope : shot.slope); shot.lieSet = true; render(true); },
+    slope: v => { const c = cur(); rebase(c ? c.dist : shot.dist, c ? c.lie : shot.lie, +v); render(true); },
+    dist: v => setDist(nowDist() + +v),
+    step: v => { shot.step = +v; shot.stepAt = toGreen(); tgt.moved = false; render(true); },
+    fromtee: () => { shot = { dist: startDist(), lie: 'tee', slope: HOLES[S.hole].slope || 0, step: 0 }; tgt.moved = false; render(true); },
     score: v => {
       const cur = S.scores[S.hole];
       const next = cur ? cur + +v : par(S.hole);
@@ -952,11 +980,11 @@
     },
     hcp: v => { S.hcp = Math.max(0, Math.min(54, S.hcp + +v)); S.welcomed = true; render(true); },
     tee: v => { S.tee = v; S.welcomed = true; render(true); },
-    comp: v => { commitFields(); S.comp = v === 'true'; tgt.moved = false; render(true); toast(S.comp ? L('Competition mode on: distances only', '比赛模式已开启：只显示距离') : L('Competition mode off', '比赛模式已关闭')); },
+    comp: v => { commitFields(); S.comp = v === 'true'; tgt.moved = false; shot.step = 0; render(true); toast(S.comp ? L('Competition mode on: distances only', '比赛模式已开启：只显示距离') : L('Competition mode off', '比赛模式已关闭')); },
     resetbag: () => { if (confirm(L('Reset your clubs and distances to the standard set?', '把球杆和距离恢复为标准配置？'))) { S.bag = [...DEFAULT_BAG]; S.carry = {}; render(true); } },
     savebag: () => { commitFields(); S.welcomed = true; save(); goHole(S.hole); toast(storageOk ? L('Saved: handicap ' + S.hcp + ', ' + (S.bag.length + 1) + ' clubs', '已保存：差点 ' + S.hcp + '，' + (S.bag.length + 1) + ' 支球杆') : L('Could not save on this device', '无法保存在本设备')); },
-    nextshot: v => { shot.dist = Math.max(5, Math.min(MAXD, +v)); shot.touched = true; shot.lie = 'fairway'; shot.lieSet = true; shot.slope = HOLES[S.hole].slope || 0; render(true); },
-    usemap: v => { shot.dist = Math.max(5, Math.min(MAXD, +v)); shot.touched = true; shot.lie = 'fairway'; shot.lieSet = true; render(true); toast(L('Shot calculator set to ' + shot.dist + ' yd', '击球计算已设为 ' + shot.dist + ' 码')); },
+    nextshot: () => { const c = cur(); if (c) { shot.step = c.k + 1; shot.stepAt = toGreen(); tgt.moved = false; render(true); } },
+    usemap: v => { rebase(+v, 'fairway', HOLES[S.hole].slope || 0); shot.lieSet = true; render(true); toast(L('Plan restarted from ' + shot.dist + ' yd out', '已从 ' + shot.dist + ' 码处重新计划')); },
     resetmap: () => { tgt.moved = false; render(true); },
     newround: () => { if (confirm(L('Clear all scores and start a new round?', '清除所有成绩并开始新一轮？'))) { S.scores = {}; S.pins = {}; S.hole = 0; goHole(0); } },
   };
@@ -1017,6 +1045,9 @@
     const t = e.touches[0];
     if (t.clientX < 24 || t.clientX > window.innerWidth - 24) return;
     if (e.target.closest && e.target.closest('#holemap, .strip, input, table')) return;
+    /* the plan steps only claim the swipe when there are enough of them to scroll */
+    const st = e.target.closest && e.target.closest('.steps');
+    if (st && st.scrollWidth > st.clientWidth + 2) return;
     sw = { x: t.clientX, y: t.clientY, at: Date.now() };
   }, { passive: true });
   document.addEventListener('touchend', e => {
@@ -1040,5 +1071,5 @@
   goHole(S.hole);
   autoWeather();
   document.addEventListener('visibilitychange', autoWeather);
-  window.__caddy = { hazards, mapOrigin, geo, landings, S, plan, recommend, playsLike, bag, totals, windParts, airFactor, ledger, route, clubLedger, shot: () => shot };
+  window.__caddy = { hazards, mapOrigin, geo, landings, S, plan, recommend, playsLike, bag, totals, windParts, airFactor, ledger, route, clubLedger, cur, shot: () => shot };
 })();

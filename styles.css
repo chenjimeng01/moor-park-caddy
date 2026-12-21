@@ -290,6 +290,21 @@ main.from-left { animation: from-left .2s ease-out; }
 @keyframes from-left { from { opacity: .35; transform: translateX(-36px); } }
 @media (prefers-reduced-motion: reduce) { main.from-right, main.from-left { animation: none; } .holebar { transition: none; } }
 
+.steps { display: flex; align-items: stretch; gap: 4px; overflow-x: auto; margin: 2px -4px 0; padding: 2px 4px 6px; scrollbar-width: none; }
+.steps::-webkit-scrollbar { display: none; }
+.steps > i { align-self: center; color: var(--muted); font-style: normal; flex: none; }
+.steps button { flex: 1 1 0; min-width: 78px; text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 14px; padding: 9px 9px; line-height: 1.25; }
+.steps small { display: block; font-size: .68rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps strong { display: block; font: 600 1.08rem var(--serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.steps span { font-size: .84rem; color: var(--muted); }
+.steps [aria-pressed="true"] { background: var(--green-800); border-color: var(--green-800); color: #f3ecdc; }
+.steps [aria-pressed="true"] small, .steps [aria-pressed="true"] span { color: #c9d3c4; }
+.shot .goal { margin: 6px 0 12px; padding-top: 0; border-top: 0; font-size: .88rem; color: var(--muted); }
+#shotresult + #gpsbox { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.say { margin-top: 4px; border-left: 3px solid var(--brass); padding: 2px 0 2px 12px; font-size: .95rem; }
+.say p + p { margin-top: 6px; }
+.say b { font-weight: 600; color: #8a4a1c; }
+
 /* ---------- fold-away cards ---------- */
 details.card > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; min-height: 28px; }
 details.card > summary::-webkit-details-marker { display: none; }
