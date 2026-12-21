@@ -337,6 +337,201 @@
       ${from != null ? `<p class="aim">${from} yd from where you hit</p>` : ''}</div>`;
   }
 
+  /* ---------- hole map ---------- */
+  /* Screen space is metres, rotated so the hole plays up the page. */
+  let geoCache = null;
+  function geo() {
+    const i = S.hole, key = i + S.tee;
+    if (geoCache && geoCache.key === key) return geoCache;
+    const hm = typeof HOLEMAPS !== 'undefined' && HOLEMAPS[i];
+    if (!hm) return null;
+    const o = hm.line[0], ky = 110540, kx = 111320 * Math.cos(o[0] * Math.PI / 180);
+    const raw = p => [(p[1] - o[1]) * kx, (p[0] - o[0]) * ky];
+    const a = raw(o), b = raw(hm.line[hm.line.length - 1]);
+    const th = Math.atan2(b[0] - a[0], b[1] - a[1]), cos = Math.cos(th), sin = Math.sin(th);
+    const toXY = p => { const [x, y] = raw(p); return [x * cos - y * sin, -(x * sin + y * cos)]; };
+    const pts = hm.line.map(toXY);
+    if (mapped()) pts[pts.length - 1] = toXY(mapped().c);
+    /* the tee marker sits the card yardage back from the green along the centre line */
+    let need = yards(i) / YD, k = pts.length - 1;
+    const play = [pts[k]];
+    while (k > 0 && need > 0) {
+      const seg = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]);
+      if (seg >= need) { const t = need / seg; play.unshift([pts[k][0] + (pts[k - 1][0] - pts[k][0]) * t, pts[k][1] + (pts[k - 1][1] - pts[k][1]) * t]); need = 0; break; }
+      need -= seg; play.unshift(pts[k - 1]); k--;
+    }
+    if (need > 0) {
+      const dx = pts[0][0] - pts[1][0], dy = pts[0][1] - pts[1][1], n = Math.hypot(dx, dy);
+      play.unshift([pts[0][0] + dx / n * need, pts[0][1] + dy / n * need]);
+    }
+    const xs = play.map(p => p[0]), ys = play.map(p => p[1]);
+    let x0 = Math.min(...xs) - 45, x1 = Math.max(...xs) + 45;
+    const y0 = Math.min(...ys) - 32, y1 = Math.max(...ys) + 22, h = y1 - y0;
+    const minW = h / 1.75;
+    if (x1 - x0 < minW) { const m = (minW - (x1 - x0)) / 2; x0 -= m; x1 += m; }
+    geoCache = { key, hm, toXY, play, box: [x0, y0, x1 - x0, h], green: play[play.length - 1], tee: play[0] };
+    return geoCache;
+  }
+  function along(play, d) {
+    for (let k = 0; k < play.length - 1; k++) {
+      const seg = Math.hypot(play[k + 1][0] - play[k][0], play[k + 1][1] - play[k][1]);
+      if (d <= seg || k === play.length - 2) { const t = Math.min(1, d / seg); return [play[k][0] + (play[k + 1][0] - play[k][0]) * t, play[k][1] + (play[k + 1][1] - play[k][1]) * t]; }
+      d -= seg;
+    }
+    return play[play.length - 1];
+  }
+  const yd = (a, b) => Math.round(Math.hypot(a[0] - b[0], a[1] - b[1]) * YD);
+  let tgt = { key: '', pt: null, moved: false }, dragging = false;
+  /* where you are playing from: your GPS position when you are on the hole, else the tee */
+  function mapOrigin(g) {
+    if (gps.on && gps.pos) {
+      const p = g.toXY(gps.pos), [x, y, w, h] = g.box;
+      if (p[0] > x - 30 && p[0] < x + w + 30 && p[1] > y - 30 && p[1] < y + h + 60) return { pt: p, gps: true };
+    }
+    return { pt: g.tee, gps: false };
+  }
+  function landings(g) {
+    const p = plan(S.hole); if (!p) return [];
+    let cum = 0;
+    return p.steps.map((s, k) => {
+      cum += (s.centre != null ? s.centre : s.dist) / YD;
+      return { pt: k === p.steps.length - 1 ? g.green : along(g.play, cum), club: (s.rec ? s.rec.club : s.club) };
+    });
+  }
+  function target(g) {
+    const key = g.key;
+    if (tgt.key !== key) tgt = { key, pt: null, moved: false };
+    if (!tgt.moved) { const l = landings(g); tgt.pt = l.length ? l[0].pt : g.green; }
+    return tgt.pt;
+  }
+  /* the club whose usual distance best fits a shot of d yards to a spot on the hole */
+  function clubTo(d, fromTee) {
+    const clubs = bag().filter(c => fromTee || c.group !== 'Driver');
+    if (!clubs.length) return null;
+    const reach = c => total(c) / airFactor();
+    let pick = clubs[0];
+    for (const c of clubs) if (reach(c) >= d - 4) pick = c;
+    return { club: pick, reach: Math.round(reach(pick)), short: d - reach(clubs[0]) > 8, partial: reach(pick) - d > 15 };
+  }
+  function mapReadout(g) {
+    const o = mapOrigin(g), t = target(g), d1 = yd(o.pt, t), d2 = yd(t, g.green);
+    const from = o.gps ? 'from you' : 'from the tee';
+    let club = '';
+    if (d2 <= 12) {
+      const r = recommend(playsLike(toPin(d1), o.gps ? 'fairway' : 'tee', HOLES[S.hole].slope || 0), o.gps ? 'fairway' : 'tee');
+      if (r) club = `<strong>${esc(r.club.name)}</strong> to the green · ${r.how.toLowerCase()}`;
+    } else {
+      const c = clubTo(d1, !o.gps);
+      if (c) club = c.short ? `Out of reach: your ${esc(c.club.name)} goes about ${c.reach} yd`
+        : c.partial ? `<strong>${esc(c.club.name)}</strong>, eased off (a full one goes ${c.reach} yd)`
+        : `<strong>${esc(c.club.name)}</strong> · goes about ${c.reach} yd`;
+    }
+    return `<p class="nums"><span><b>${d1}</b> yd ${from}</span><span><b>${d2}</b> yd left to the middle</span></p>
+      <p class="mapclub">${club}</p>
+      ${d2 > 12 && d2 <= 300 ? `<button class="mini" data-act="usemap" data-v="${d2}">Use ${d2} yd in the shot calculator</button>` : ''}`;
+  }
+  function overlay(g) {
+    const o = mapOrigin(g), t = target(g), l = landings(g);
+    const path = [g.tee, ...l.map(x => x.pt)].map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
+    return `<polyline class="planline" points="${path}"/>
+      ${l.slice(0, -1).map((x, k) => `<g class="land"><circle cx="${x.pt[0].toFixed(1)}" cy="${x.pt[1].toFixed(1)}" r="5.5"/><text x="${x.pt[0].toFixed(1)}" y="${(x.pt[1] + 2.6).toFixed(1)}">${k + 1}</text></g>`).join('')}
+      <line id="aim1" class="aimline" x1="${o.pt[0].toFixed(1)}" y1="${o.pt[1].toFixed(1)}" x2="${t[0].toFixed(1)}" y2="${t[1].toFixed(1)}"/>
+      <line id="aim2" class="aimline rest" x1="${t[0].toFixed(1)}" y1="${t[1].toFixed(1)}" x2="${g.green[0].toFixed(1)}" y2="${g.green[1].toFixed(1)}"/>
+      ${o.gps ? `<circle class="me" cx="${o.pt[0].toFixed(1)}" cy="${o.pt[1].toFixed(1)}" r="5"/>` : ''}
+      <g id="tgt" data-drag="1" transform="translate(${t[0].toFixed(1)},${t[1].toFixed(1)})"><circle class="hit" r="26"/><circle class="ring" r="9"/><circle class="dot" r="2.2"/></g>`;
+  }
+  function mapCard() {
+    const g = geo();
+    if (!g) return '';
+    const poly = f => `<polygon class="m-${f.t}" points="${f.p.map(p => g.toXY(p).map(n => n.toFixed(1)).join(',')).join(' ')}"/>`;
+    const order = ['wood', 'rough', 'water', 'fairway', 'tee', 'bunker', 'green'];
+    const shapes = order.map(t => g.hm.f.filter(f => f.t === t).map(poly).join('')).join('');
+    const [x, y, w, h] = g.box, tc = tee().colour;
+    return `<section class="card mapcard">
+      <h2>Hole map <span class="count">drag the target</span></h2>
+      <svg id="holemap" viewBox="${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}" role="img" aria-label="Map of hole ${S.hole + 1} with a draggable target">
+        <rect class="m-bg" x="${x}" y="${y}" width="${w}" height="${h}"/>
+        ${shapes}
+        <rect class="teemark" x="${(g.tee[0] - 5).toFixed(1)}" y="${(g.tee[1] - 2.5).toFixed(1)}" width="10" height="5" rx="1.5" fill="${tc}"/>
+        <g class="flagmark" transform="translate(${g.green[0].toFixed(1)},${g.green[1].toFixed(1)})"><line y2="-13"/><path d="M0-13l8 3-8 3z" fill="${pin().colour}"/></g>
+        <g id="overlay">${overlay(g)}</g>
+      </svg>
+      <div id="mapread" aria-live="polite">${mapReadout(g)}</div>
+      <p class="muted">Drag the ring, or tap the map, to measure to any spot. ${tgt.moved ? '<button class="link inline" data-act="resetmap">Back to the plan</button>' : 'Numbered dots are where the game plan lands each shot.'}</p>
+    </section>`;
+  }
+  /* yardage-book numbers: how far to reach and to carry each bunker and water
+     hazard on this hole, from the tee or from your GPS position */
+  function hazards(g, o) {
+    const out = [];
+    for (const f of g.hm.f) {
+      if (f.t !== 'bunker' && f.t !== 'water') continue;
+      const pts = f.p.map(g.toXY);
+      const c = [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+      let best = 1e9, side = 0;
+      for (let k = 0; k < g.play.length - 1; k++) {
+        const a = g.play[k], b = g.play[k + 1], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy;
+        const t = Math.max(0, Math.min(1, ((c[0] - a[0]) * dx + (c[1] - a[1]) * dy) / L));
+        const d = Math.hypot(c[0] - a[0] - t * dx, c[1] - a[1] - t * dy);
+        if (d < best) { best = d; side = dx * (c[1] - a[1]) - dy * (c[0] - a[0]); }
+      }
+      if (best > (f.t === 'water' ? 55 : 42)) continue;
+      const ds = pts.map(p => Math.hypot(p[0] - o.pt[0], p[1] - o.pt[1]) * YD);
+      const reach = Math.round(Math.min(...ds)), carry = Math.round(Math.max(...ds));
+      const toGreen = Math.hypot(c[0] - g.green[0], c[1] - g.green[1]);
+      /* skip anything behind you or well past the green */
+      const ahead = Math.hypot(c[0] - g.green[0], c[1] - g.green[1]) < Math.hypot(o.pt[0] - g.green[0], o.pt[1] - g.green[1]) + 5;
+      /* from the tee, bunkers under 100 yd belong to neighbouring greens */
+      if (!ahead || carry < (o.gps ? 15 : 100)) continue;
+      out.push({ what: f.t === 'water' ? 'Water' : toGreen < 38 ? 'Greenside bunker' : 'Bunker',
+        side: best < 7 ? 'centre' : side > 0 ? 'right' : 'left', reach, carry });
+    }
+    return out.sort((a, b) => a.reach - b.reach).slice(0, 12);
+  }
+  function bookCard() {
+    const g = geo();
+    if (!g) return '';
+    const o = mapOrigin(g), hz = hazards(g, o), m = mapped();
+    const gd = p => yd(o.pt, g.toXY(p));
+    return `<section class="card book">
+      <h2>Yardage book <span class="count">${o.gps ? 'from where you are' : 'from the ' + tee().name + ' tee'}</span></h2>
+      ${m ? `<p class="fmb"><span>Front <b>${gd(m.f)}</b></span><span>Middle <b>${gd(m.c)}</b></span><span>Back <b>${gd(m.b)}</b></span></p>` : ''}
+      ${hz.length ? `<table><thead><tr><th>Hazard</th><th>Side</th><th>Reach</th><th>Carry</th></tr></thead><tbody>
+        ${hz.map(h => `<tr><th>${h.what}</th><td>${h.side}</td><td>${h.reach}</td><td>${h.carry}</td></tr>`).join('')}</tbody></table>
+        <p class="muted">Reach is the front edge, carry is the yardage that clears it. Straight-line yards${o.gps ? '' : ', so turn on GPS to get them from your ball'}.</p>`
+        : `<p class="muted">No bunkers or water mapped between you and the green.</p>`}
+    </section>`;
+  }
+  function svgPoint(e) {
+    const svg = $('#holemap'), p = svg.createSVGPoint();
+    p.x = e.clientX; p.y = e.clientY;
+    const q = p.matrixTransform(svg.getScreenCTM().inverse()), [x, y, w, h] = geo().box;
+    return [Math.max(x + 4, Math.min(x + w - 4, q.x)), Math.max(y + 4, Math.min(y + h - 4, q.y))];
+  }
+  function moveTarget(pt) {
+    const g = geo();
+    tgt = { key: g.key, pt, moved: true };
+    /* move the existing ring and lines: replacing them mid-drag would drop the touch */
+    const x = pt[0].toFixed(1), y = pt[1].toFixed(1);
+    $('#tgt').setAttribute('transform', `translate(${x},${y})`);
+    $('#aim1').setAttribute('x2', x); $('#aim1').setAttribute('y2', y);
+    $('#aim2').setAttribute('x1', x); $('#aim2').setAttribute('y1', y);
+    $('#mapread').innerHTML = mapReadout(g);
+  }
+  document.addEventListener('pointerdown', e => {
+    if (!e.target.closest || !e.target.closest('[data-drag]')) return;
+    dragging = true; e.preventDefault();
+  });
+  document.addEventListener('pointermove', e => { if (dragging) { e.preventDefault(); moveTarget(svgPoint(e)); } });
+  const endDrag = () => { if (dragging) { dragging = false; render(true); } };
+  document.addEventListener('pointerup', endDrag);
+  document.addEventListener('pointercancel', endDrag);
+  /* stop the page scrolling while the ring is being dragged */
+  document.addEventListener('touchmove', e => { if (dragging) e.preventDefault(); }, { passive: false });
+  document.addEventListener('click', e => {
+    if (e.target.closest && e.target.closest('#holemap') && !e.target.closest('[data-drag]')) { moveTarget(svgPoint(e)); render(true); }
+  });
+
   function caddyView() {
     const i = S.hole, h = HOLES[i], sh = shotsOn(i), sc = S.scores[i];
     const strip = ALL.map(k => `<button data-act="hole" data-v="${k}" class="${S.scores[k] ? 'done' : ''}" aria-current="${k === i}" aria-label="Hole ${k + 1}">${k + 1}</button>`).join('');
@@ -346,6 +541,7 @@
       </section>`;
     return `${welcome}
     <nav class="strip" aria-label="Holes">${strip}</nav>
+    <div class="cols"><div class="mapcol">
     <section class="hero">
       <button class="arrow" data-act="prev" aria-label="Previous hole" ${i === 0 ? 'disabled' : ''}>‹</button>
       <div>
@@ -355,6 +551,9 @@
       </div>
       <button class="arrow" data-act="next" aria-label="Next hole" ${i === 17 ? 'disabled' : ''}>›</button>
     </section>
+    ${mapCard()}
+    ${bookCard()}
+    </div><div class="datacol">
 
     <section class="card flag">
       <div class="row stack"><label>Flag on this green</label><div class="seg tees" role="group">${Object.entries(PINS).map(([k, p]) =>
@@ -395,7 +594,8 @@
         <button data-act="score" data-v="1" aria-label="One more stroke">+</button>
       </div>
       <button class="btn wide" data-act="${i === 17 ? 'tab' : 'next'}" data-v="card">${i === 17 ? 'View scorecard' : `Hole ${i + 2} →`}</button>
-    </section>`;
+    </section>
+    </div></div>`;
   }
 
   function cardView() {
@@ -462,7 +662,7 @@
       ['card', 'Scorecard', '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>'],
       ['bag', 'Bag', '<path d="M8 8h8l1 13H7z"/><path d="M10 8V3M14 8V4"/>']];
     $('#app').innerHTML = `${header()}<main class="${S.tab}">${views[S.tab]()}</main>
-      <p class="foot">Unofficial guide. Yardages from the club scorecard; distances are rules of thumb, so check the card and markers on the day. Green positions © OpenStreetMap contributors.</p>
+      <p class="foot">Unofficial guide. Yardages from the club scorecard; distances are rules of thumb, so check the card and markers on the day. Maps and green positions © OpenStreetMap contributors.</p>
       <nav class="tabs" aria-label="Sections">${tabs.map(([v, label, icon]) =>
         `<button data-act="tab" data-v="${v}" aria-current="${S.tab === v ? 'page' : 'false'}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${label}</button>`).join('')}</nav>`;
     window.scrollTo(0, keepScroll ? y : 0);
@@ -521,7 +721,7 @@
     clearTimeout(drawTimer);
     if (S.tab !== 'caddy' || !gps.on) return;
     const wait = 2000 - (Date.now() - lastDraw);
-    if (!force && (busy || wait > 0)) { drawTimer = setTimeout(() => onFix(false), Math.max(wait, 500)); return; }
+    if (!force && (busy || dragging || wait > 0)) { drawTimer = setTimeout(() => onFix(false), Math.max(wait, 500)); return; }
     lastDraw = Date.now(); render(true);
   }
   function startGps() {
@@ -573,6 +773,8 @@
     tee: v => { S.tee = v; S.welcomed = true; render(true); },
     resetbag: () => { if (confirm('Reset your clubs and distances to the standard set?')) { S.bag = [...DEFAULT_BAG]; S.carry = {}; render(true); } },
     savebag: () => { commitFields(); S.welcomed = true; save(); goHole(S.hole); toast(storageOk ? 'Saved: handicap ' + S.hcp + ', ' + (S.bag.length + 1) + ' clubs' : 'Could not save on this device'); },
+    usemap: v => { shot.dist = Math.max(5, Math.min(300, +v)); shot.touched = true; shot.lie = 'fairway'; render(true); toast('Shot calculator set to ' + shot.dist + ' yd'); },
+    resetmap: () => { tgt.moved = false; render(true); },
     newround: () => { if (confirm('Clear all scores and start a new round?')) { S.scores = {}; S.pins = {}; S.hole = 0; goHole(0); } },
   };
   document.addEventListener('click', e => {
@@ -631,5 +833,5 @@
 
   history.replaceState({ tab: 'caddy' }, '');
   goHole(S.hole);
-  window.__caddy = { S, plan, recommend, playsLike, bag, totals, windParts, airFactor };
+  window.__caddy = { hazards, mapOrigin, geo, landings, S, plan, recommend, playsLike, bag, totals, windParts, airFactor };
 })();
