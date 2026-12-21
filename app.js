@@ -19,6 +19,7 @@
   S.temp = Number.isFinite(+S.temp) ? +S.temp : 15;
   S.greens = S.greens || {};
   S.pins = S.pins || {};
+  if (typeof GREENS !== 'undefined') S.greens = {};
 
   /* per-shot inputs, reset on each hole */
   let shot = { dist: 150, lie: 'fairway', slope: 0, touched: false };
@@ -38,7 +39,10 @@
     yellow: { name: 'Yellow', where: 'middle', off: 0, colour: '#e3b62f' },
     blue: { name: 'Blue', where: 'back', off: 10, colour: '#2f5d9b' } };
   const pin = () => PINS[S.pins[S.hole]] || PINS.yellow;
-  const toPin = centre => Math.max(3, centre + pin().off);
+  /* a third of the green's mapped depth short or long of the middle; 10 yd if unmapped */
+  const mapped = () => (typeof GREENS !== 'undefined' && GREENS[S.hole]) || null;
+  const pinOff = () => Math.sign(pin().off) * (mapped() ? Math.round(mapped().depth / 3) : 10);
+  const toPin = centre => Math.max(3, centre + pinOff());
 
   /* ---------- clubs ---------- */
   const estCarry = c => Math.round(c.carry * (1 + (12 - Math.min(S.hcp, 42)) / 12 * (0.082 - 0.047 * c.m / 12)));
@@ -101,7 +105,7 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   }
   const yardsBetween = (a, b) => Math.round(metres(a, b) * YD);
-  const green = () => S.greens[S.hole] || (typeof GREENS !== 'undefined' && GREENS[S.hole]) || null;
+  const green = () => S.greens[S.hole] || (mapped() && mapped().c) || null;
   const toGreen = () => gps.on && gps.pos && green() ? yardsBetween(gps.pos, green()) : null;
   function bearingToGreen() {
     if (!gps.on || !gps.pos || !green()) return null;
@@ -272,7 +276,7 @@
       <div><small>${r.how}</small><strong>${esc(r.club.name)}</strong><span>carries ${r.club.yd} yd</span></div>
       <div class="plays"><small>Plays like</small><strong>${plays}</strong><span>${diff ? (diff > 0 ? '+' : '−') + Math.abs(diff) + ' yd' : 'true yardage'}</span></div>
     </div>
-    <p class="pinline"><i style="background:${pin().colour}"></i>${pin().name} flag, ${pin().where} pin: ${d} yd${pin().off ? ` (${pin().off > 0 ? '+' : '−'}${Math.abs(pin().off)} from the middle)` : ''}</p>
+    <p class="pinline"><i style="background:${pin().colour}"></i>${pin().name} flag, ${pin().where} pin: ${d} yd${pinOff() ? ` (${pinOff() > 0 ? '+' : '−'}${Math.abs(pinOff())} from the middle)` : ''}</p>
     ${a ? `<p class="aim">${a} for the crosswind</p>` : ''}
     ${r.detail ? `<p class="detail">${esc(r.detail)}</p>` : ''}
     ${GROUND_TIP[S.ground] && shot.lie !== 'tee' ? `<p class="detail">${GROUND_TIP[S.ground]}</p>` : ''}`;
@@ -313,11 +317,16 @@
     const from = gps.mark && gps.pos ? yardsBetween(gps.mark, gps.pos) : null;
     let main;
     if (!gps.pos) main = `<p class="muted">Finding your position… this is quicker out in the open.</p>`;
-    else if (d != null) main = `<div class="live"><small>Centre of green · live</small><strong>${d}</strong><span>yd${gps.acc ? ` · GPS ±${Math.round(gps.acc * YD)} yd` : ''}</span></div>`;
+    else if (d != null && d > 900) main = `<p class="muted">You are ${d > 3000 ? (d / 1760).toFixed(1) + ' miles' : d + ' yd'} from hole ${S.hole + 1}’s green. Live yardage starts when you are on the hole.</p>`;
+    else if (d != null) {
+      const m = !S.greens[S.hole] && mapped();
+      main = `<div class="live"><small>Middle of green · live</small><strong>${d}</strong><span>yd${gps.acc ? ` · GPS ±${Math.round(gps.acc * YD)} yd` : ''}</span>
+        ${m ? `<p class="fcb"><span>Front <b>${yardsBetween(gps.pos, m.f)}</b></span><span>Back <b>${yardsBetween(gps.pos, m.b)}</b></span><span>Green is ${m.depth} yd deep</span></p>` : ''}</div>`;
+    }
     else main = `<p class="muted">Hole ${S.hole + 1}’s green has not been marked yet. Stand in the middle of the green once and mark it; after that you get live yardage on this hole.</p>`;
     return `<div class="gps on">${main}
       <div class="gpsbtns">
-        ${gps.pos ? `<button class="mini" data-act="markgreen">${g ? 'Re-mark green here' : 'Mark green here'}</button>` : ''}
+        ${gps.pos && !mapped() ? `<button class="mini" data-act="markgreen">${g ? 'Re-mark green here' : 'Mark green here'}</button>` : ''}
         ${gps.pos ? `<button class="mini" data-act="markball">${gps.mark ? 'Clear shot measure' : 'Measure a shot'}</button>` : ''}
         <button class="mini" data-act="gps">Turn GPS off</button>
       </div>
@@ -338,7 +347,7 @@
       <div>
         <small>Hole</small><h1>${i + 1}</h1>
         <p>Par ${par(i)} <span>·</span> ${yards(i)} yd <span>·</span> SI ${si(i)}</p>
-        <p class="pill">${sh ? `You receive ${sh} ${sh === 1 ? 'shot' : 'shots'}` : 'No shots here'}${toGreen() != null ? ` · ${toGreen()} yd to green` : ''}</p>
+        <p class="pill">${sh ? `You receive ${sh} ${sh === 1 ? 'shot' : 'shots'}` : 'No shots here'}${toGreen() != null && toGreen() <= 900 ? ` · ${toGreen()} yd to green` : ''}</p>
       </div>
       <button class="arrow" data-act="next" aria-label="Next hole" ${i === 17 ? 'disabled' : ''}>›</button>
     </section>
@@ -346,6 +355,7 @@
     <section class="card flag">
       <div class="row stack"><label>Flag on this green</label><div class="seg tees" role="group">${Object.entries(PINS).map(([k, p]) =>
         `<button data-act="pin" data-v="${k}" aria-pressed="${pin() === p}"><i style="background:${p.colour}"></i>${p.name} · ${p.where}</button>`).join('')}</div></div>
+      ${mapped() ? `<p class="muted auto">This green is ${mapped().depth} yd deep, so front and back pins play ${Math.round(mapped().depth / 3)} yd short or long of the middle.</p>` : ''}
     </section>
 
     <section class="card notes">
@@ -443,7 +453,7 @@
       ['card', 'Scorecard', '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>'],
       ['bag', 'Bag', '<path d="M8 8h8l1 13H7z"/><path d="M10 8V3M14 8V4"/>']];
     $('#app').innerHTML = `${header()}<main class="${S.tab}">${views[S.tab]()}</main>
-      <p class="foot">Unofficial guide. Yardages from the club scorecard; distances are rules of thumb, so check the card and markers on the day.</p>
+      <p class="foot">Unofficial guide. Yardages from the club scorecard; distances are rules of thumb, so check the card and markers on the day. Green positions © OpenStreetMap contributors.</p>
       <nav class="tabs" aria-label="Sections">${tabs.map(([v, label, icon]) =>
         `<button data-act="tab" data-v="${v}" aria-current="${S.tab === v ? 'page' : 'false'}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${label}</button>`).join('')}</nav>`;
     window.scrollTo(0, keepScroll ? y : 0);
@@ -455,7 +465,7 @@
     const p = plan(S.hole), last = p && p.steps[p.steps.length - 1];
     shot = { dist: last ? Math.max(5, Math.min(300, last.centre)) : 150, lie: par(S.hole) === 3 ? 'tee' : 'fairway', slope: HOLES[S.hole].slope || 0 };
     const d = toGreen();
-    if (d != null) { shot.dist = Math.max(5, Math.min(300, d)); shot.touched = true; }
+    if (d != null && d <= 900) { shot.dist = Math.max(5, Math.min(300, d)); shot.touched = true; }
     render(false);
   }
   /* keep the calculator on the plan's approach number until the player changes it */
@@ -497,7 +507,7 @@
   let lastDraw = 0, drawTimer = 0;
   function onFix(force) {
     const d = toGreen();
-    if (d != null) { shot.dist = Math.max(5, Math.min(300, d)); shot.touched = true; }
+    if (d != null && d <= 900) { shot.dist = Math.max(5, Math.min(300, d)); shot.touched = true; }
     const el = document.activeElement, busy = el && el.matches && el.matches('input');
     clearTimeout(drawTimer);
     if (S.tab !== 'caddy' || !gps.on) return;
