@@ -43,6 +43,10 @@ folds everything else away under one-line headings.
   map, yardage book) and hides club advice, the game plan, plays-like numbers and
   conditions, in line with Rule 4.3 of the Rules of Golf. A competition's local
   rules can still ban distance devices altogether.
+- **Swipe between holes** – swipe left for the next hole and right for the
+  previous one (not on the hole map, where the ring is dragged). Once the hole
+  panel scrolls out of sight, a slim bar under the header keeps the hole number,
+  par and yardage on screen, with arrows to change hole and a tap to go back up.
 - **English and Chinese** – the whole guide, including the hole notes, is in
   English and Simplified Chinese. Switch with the button in the header (中文 / EN)
   or in Bag. A phone set to Chinese starts in Chinese; the choice is remembered.
