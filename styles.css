@@ -240,6 +240,14 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
 .book thead th:first-child { text-align: left; }
 .book .muted { margin-top: 8px; }
 
+.compnote { display: flex; align-items: center; gap: 8px; background: var(--ink); color: #f3ecdc; border-radius: 14px; padding: 10px 6px 10px 14px; font-size: .86rem; }
+.compnote p { flex: 1; }
+.compnote .link { color: #ecd6a2; padding: 8px; flex: none; }
+.compchip { margin-left: 6px; background: #ecd6a2; color: var(--green-900); border-radius: 99px; padding: 1px 7px; font-size: .68rem; letter-spacing: .04em; text-transform: uppercase; }
+.rec.comp { margin-top: 14px; }
+.rec.comp > div { text-align: center; }
+.rec.comp strong { font-size: 2.2rem; }
+
 /* ---------- fold-away cards ---------- */
 details.card > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; min-height: 28px; }
 details.card > summary::-webkit-details-marker { display: none; }
