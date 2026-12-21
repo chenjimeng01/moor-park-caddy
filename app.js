@@ -7,14 +7,18 @@
   const defaults = () => ({
     tab: 'caddy', hole: 0, tee: 'yellow', hcp: 18, name: '',
     bag: [...DEFAULT_BAG], carry: {}, scores: {},
-    wind: 0, windDir: 'into', ground: 'normal', cold: false,
-    welcomed: false,
+    wind: 0, windDir: 'into', windFrom: null, ground: 'normal', temp: 15, rain: false,
+    wx: null, greens: {}, pins: {}, welcomed: false,
   });
   let S = defaults();
   try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* first visit */ }
   if (!YARDS[S.tee]) S.tee = 'yellow';
   S.bag = S.bag.filter(id => CLUBS.some(c => c.id === id));
   S.hole = Math.max(0, Math.min(17, S.hole | 0));
+  if (!(S.ground in { muddy: 1, soft: 1, normal: 1, firm: 1, tight: 1 })) S.ground = 'normal';
+  S.temp = Number.isFinite(+S.temp) ? +S.temp : 15;
+  S.greens = S.greens || {};
+  S.pins = S.pins || {};
 
   /* per-shot inputs, reset on each hole */
   let shot = { dist: 150, lie: 'fairway', slope: 0, touched: false };
@@ -29,30 +33,82 @@
   const shotsOn = i => Math.floor(S.hcp / 18) + (si(i) <= S.hcp % 18 ? 1 : 0);
   const points = i => S.scores[i] ? Math.max(0, 2 + par(i) + shotsOn(i) - S.scores[i]) : 0;
 
+  /* flag colour shows where the pin is: red front, yellow middle, blue back */
+  const PINS = { red: { name: 'Red', where: 'front', off: -10, colour: '#b8433f' },
+    yellow: { name: 'Yellow', where: 'middle', off: 0, colour: '#e3b62f' },
+    blue: { name: 'Blue', where: 'back', off: 10, colour: '#2f5d9b' } };
+  const pin = () => PINS[S.pins[S.hole]] || PINS.yellow;
+  const toPin = centre => Math.max(3, centre + pin().off);
+
   /* ---------- clubs ---------- */
   const estCarry = c => Math.round(c.carry * (1 + (12 - Math.min(S.hcp, 42)) / 12 * (0.082 - 0.047 * c.m / 12)));
   const carryOf = c => Number(S.carry[c.id]) || estCarry(c);
   const bag = () => CLUBS.filter(c => S.bag.includes(c.id))
     .map(c => ({ ...c, yd: carryOf(c) })).sort((a, b) => b.yd - a.yd);
   const ROLL = { Driver: 0.07, Woods: 0.05, Hybrids: 0.04, Irons: 0.03, Wedges: 0 };
-  const GROUND = { soft: 0, normal: 1, firm: 2 };
-  const total = c => Math.round(c.yd * (1 + ROLL[c.group] * GROUND[S.ground]));
+  /* how much the ball runs on landing, and how much it releases on the green */
+  const GROUND = { muddy: 0, soft: 0.4, normal: 1, firm: 1.7, tight: 2.4 };
+  const RELEASE = { muddy: 1.02, soft: 1, normal: 1, firm: 0.98, tight: 0.96 };
+  const GROUND_TIP = {
+    muddy: 'Muddy: no run at all, so carry it the whole way. Use preferred lies and clean the ball where the rules of the day allow.',
+    soft: 'Soft: the ball stops close to its pitch mark, so fly it to the flag.',
+    firm: 'Firm: expect a bounce forward, so land it short of the flag.',
+    tight: 'Tight, hard turf: the ball releases a long way, so land it well short. Around the green a bump and run is safer than a lofted pitch.',
+  };
+  const total = c => Math.round(c.yd * (1 + ROLL[c.group] * GROUND[S.ground] * (S.rain ? 0.5 : 1)));
 
   /* ---------- playing conditions ---------- */
   const LIE = { tee: 1, fairway: 1, rough: 1.05, deep: 1.15, bunker: 1.1 };
-  function windFactor() {
-    if (!S.wind) return 1;
-    if (S.windDir === 'into') return 1 + 0.01 * S.wind;
-    if (S.windDir === 'down') return 1 - 0.005 * S.wind;
-    return 1 + 0.002 * S.wind;
+  /* wind split into head (+ = against) and cross (+ = from the right) parts.
+     With GPS and a compass wind the split follows the line to the green. */
+  function windParts() {
+    if (!S.wind) return { head: 0, cross: 0, auto: false };
+    const b = bearingToGreen();
+    if (S.windFrom != null && b != null) {
+      const r = (S.windFrom - b) * Math.PI / 180;
+      return { head: S.wind * Math.cos(r), cross: S.wind * Math.sin(r), auto: true };
+    }
+    return { head: S.windDir === 'into' ? S.wind : S.windDir === 'down' ? -S.wind : 0,
+      cross: S.windDir === 'r2l' ? S.wind : S.windDir === 'l2r' ? -S.wind : 0, auto: false };
   }
-  /* how far a shot of `dist` yards effectively plays */
+  function windFactor() {
+    const w = windParts();
+    return 1 + (w.head > 0 ? 0.01 : 0.005) * w.head + 0.002 * Math.abs(w.cross);
+  }
+  /* about 1% of distance for every 5°C away from a 20°C day */
+  const tempFactor = () => 1 + Math.max(-0.03, Math.min(0.06, (20 - S.temp) * 0.002));
+  const airFactor = () => windFactor() * tempFactor() * (S.rain ? 1.02 : 1);
+  /* how far a shot of `dist` yards into the green effectively plays */
   const playsLike = (dist, lie, slope) =>
-    dist * windFactor() * (1 + 0.04 * slope) * LIE[lie] * (S.cold ? 1.03 : 1);
+    dist * airFactor() * (1 + 0.04 * slope) * LIE[lie] * RELEASE[S.ground];
   function aim(dist) {
-    if (!S.wind || (S.windDir !== 'l2r' && S.windDir !== 'r2l')) return '';
-    const off = Math.round(dist * S.wind * 0.005);
-    return off >= 2 ? `Aim ${off} yd ${S.windDir === 'l2r' ? 'left' : 'right'}` : '';
+    const c = windParts().cross, off = Math.round(dist * Math.abs(c) * 0.005);
+    return off >= 2 ? `Aim ${off} yd ${c > 0 ? 'right' : 'left'}` : '';
+  }
+  function windWords() {
+    const w = windParts();
+    const a = Math.abs(w.head) >= 2 ? (w.head > 0 ? 'into you' : 'behind you') : '';
+    const c = Math.abs(w.cross) >= 2 ? (w.cross > 0 ? 'from the right' : 'from the left') : '';
+    return [a, c].filter(Boolean).join(' and ') || 'light';
+  }
+
+  /* ---------- GPS ---------- */
+  let gps = { on: false, pos: null, acc: null, err: '', mark: null, watch: null };
+  const YD = 1.09361;
+  function metres(a, b) {
+    const R = 6371000, p = Math.PI / 180, dLat = (b[0] - a[0]) * p, dLon = (b[1] - a[1]) * p;
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * p) * Math.cos(b[0] * p) * Math.sin(dLon / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  const yardsBetween = (a, b) => Math.round(metres(a, b) * YD);
+  const green = () => S.greens[S.hole] || (typeof GREENS !== 'undefined' && GREENS[S.hole]) || null;
+  const toGreen = () => gps.on && gps.pos && green() ? yardsBetween(gps.pos, green()) : null;
+  function bearingToGreen() {
+    if (!gps.on || !gps.pos || !green()) return null;
+    const p = Math.PI / 180, [la1, lo1] = gps.pos, [la2, lo2] = green();
+    const y = Math.sin((lo2 - lo1) * p) * Math.cos(la2 * p);
+    const x = Math.cos(la1 * p) * Math.sin(la2 * p) - Math.sin(la1 * p) * Math.cos(la2 * p) * Math.cos((lo2 - lo1) * p);
+    return (Math.atan2(y, x) / p + 360) % 360;
   }
 
   /* pick a club for an effective carry of `need` yards */
@@ -95,13 +151,13 @@
     if (!clubs.length) return null;
     const steps = [];
     if (par(i) === 3) {
-      const need = playsLike(Y, 'tee', slope);
-      steps.push({ label: 'Tee shot', rec: recommend(need, 'tee'), dist: Y, need, left: 0 });
+      const need = playsLike(toPin(Y), 'tee', slope);
+      steps.push({ label: 'Tee shot', rec: recommend(need, 'tee'), dist: toPin(Y), centre: Y, need, left: 0 });
       return { steps, on: 1 };
     }
     const fairway = clubs.filter(c => c.group !== 'Driver');
-    const wf = windFactor() * (S.cold ? 1.03 : 1);
-    const reach = fairway.length ? fairway[0].yd / (wf * (1 + 0.04 * slope)) : 0;
+    const wf = airFactor();
+    const reach = fairway.length ? fairway[0].yd / (wf * (1 + 0.04 * slope) * RELEASE[S.ground]) : 0;
     const wedge = [...fairway].sort((a, b) => Math.abs(a.yd - 100) - Math.abs(b.yd - 100))[0];
     const leave = wedge ? wedge.yd : 100;
 
@@ -128,9 +184,9 @@
       left -= go;
       steps.push({ label: 'Lay up', club, dist: go, left, how: left <= reach ? `Leaves a full ${wedge.name}` : '' });
     }
-    const need = playsLike(left, 'fairway', slope);
+    const need = playsLike(toPin(left), 'fairway', slope);
     const rec = recommend(need, 'fairway');
-    steps.push({ label: left < 30 ? 'Pitch' : 'Approach', rec, dist: left, need, left: 0 });
+    steps.push({ label: left < 30 ? 'Pitch' : 'Approach', rec, dist: toPin(left), centre: left, need, left: 0 });
     const twoShot = par(i) === 5 && steps.length === 2 && rec && rec.how !== 'Out of reach';
     return { steps, on: steps.length, twoShot, leave, wedge };
   }
@@ -208,16 +264,64 @@
   }
 
   function shotResult() {
-    const need = playsLike(shot.dist, shot.lie, shot.slope);
+    const d = toPin(shot.dist), need = playsLike(d, shot.lie, shot.slope);
     const r = recommend(need, shot.lie);
     if (!r) return `<p class="muted">Add some clubs in Bag to get a recommendation.</p>`;
-    const plays = Math.round(need), diff = plays - shot.dist, a = aim(shot.dist);
+    const plays = Math.round(need), diff = plays - d, a = aim(d);
     return `<div class="rec">
       <div><small>${r.how}</small><strong>${esc(r.club.name)}</strong><span>carries ${r.club.yd} yd</span></div>
       <div class="plays"><small>Plays like</small><strong>${plays}</strong><span>${diff ? (diff > 0 ? '+' : '−') + Math.abs(diff) + ' yd' : 'true yardage'}</span></div>
     </div>
+    <p class="pinline"><i style="background:${pin().colour}"></i>${pin().name} flag, ${pin().where} pin: ${d} yd${pin().off ? ` (${pin().off > 0 ? '+' : '−'}${Math.abs(pin().off)} from the middle)` : ''}</p>
     ${a ? `<p class="aim">${a} for the crosswind</p>` : ''}
-    ${r.detail ? `<p class="detail">${esc(r.detail)}</p>` : ''}`;
+    ${r.detail ? `<p class="detail">${esc(r.detail)}</p>` : ''}
+    ${GROUND_TIP[S.ground] && shot.lie !== 'tee' ? `<p class="detail">${GROUND_TIP[S.ground]}</p>` : ''}`;
+  }
+
+  const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  const compass = d => COMPASS[Math.round(d / 45) % 8];
+  function condCard() {
+    const w = windParts(), x = S.wx;
+    let dir = '';
+    if (S.wind && w.auto) dir = `<p class="muted auto">${compass(S.windFrom)} wind, ${windWords()} on the line to the green (from GPS).</p>`;
+    else if (S.wind) dir = `<div class="row"><label>Direction</label>${seg('windDir', S.windDir, [['into', 'Into'], ['down', 'Behind'], ['l2r', 'L → R', 'Left to right'], ['r2l', 'R → L', 'Right to left']])}</div>
+      ${S.windFrom != null ? `<p class="muted auto">Blowing from the ${compass(S.windFrom)}. Pick how that sits on this hole, or turn on GPS to have it worked out.</p>` : ''}`;
+    return `<section class="card cond">
+      <h2>Conditions <button class="mini" data-act="weather" ${wxBusy ? 'disabled' : ''}>${wxBusy ? 'Fetching…' : 'Get live weather'}</button></h2>
+      ${wxErr ? `<p class="callout" role="alert">${wxErr}</p>` : ''}
+      ${x ? `<p class="wx">${x.time} · ${x.temp}°C · ${x.wind} mph from the ${compass(x.from)}${x.gust > x.wind + 4 ? `, gusting ${x.gust}` : ''} · ${x.rain3} mm of rain in 3 days</p>` : ''}
+      <div class="row"><label id="lw">Wind</label>
+        <div class="stepper" role="group" aria-labelledby="lw"><button data-act="wind" data-v="-2" aria-label="Less wind">−</button><output>${S.wind ? S.wind + ' mph' : 'Calm'}</output><button data-act="wind" data-v="2" aria-label="More wind">+</button></div></div>
+      ${dir}
+      <div class="row"><label id="lt">Temperature</label>
+        <div class="stepper" role="group" aria-labelledby="lt"><button data-act="temp" data-v="-1" aria-label="Colder">−</button><output>${S.temp}°C</output><button data-act="temp" data-v="1" aria-label="Warmer">+</button></div></div>
+      <div class="row"><label>Rain</label>${seg('rain', S.rain, [['false', 'Dry'], ['true', 'Raining']])}</div>
+      <div class="row stack"><label>Ground</label>${seg('ground', S.ground, [['muddy', 'Muddy'], ['soft', 'Soft'], ['normal', 'Normal'], ['firm', 'Firm'], ['tight', 'Tight']])}</div>
+      <p class="muted auto">${condSummary()}</p>
+    </section>`;
+  }
+  function condSummary() {
+    const pct = f => { const n = Math.round((f - 1) * 100); return n ? (n > 0 ? '+' : '−') + Math.abs(n) + '%' : 'no change'; };
+    const roll = GROUND[S.ground] * (S.rain ? 0.5 : 1);
+    return `Air (wind, temperature, rain): ${pct(airFactor())} on every shot. Run after landing: ${roll === 0 ? 'none' : roll < 0.7 ? 'very little' : roll <= 1 ? 'normal' : roll < 2 ? 'more than usual' : 'a lot'}.`;
+  }
+  function gpsBox() {
+    const insecure = !window.isSecureContext || !navigator.geolocation;
+    if (!gps.on) return `<div class="gps"><button class="btn ghost wide" data-act="gps">Use GPS for live yardage</button>
+      ${gps.err ? `<p class="callout" role="alert">${gps.err}</p>` : insecure ? `<p class="muted">GPS only works when the site is opened over https.</p>` : ''}</div>`;
+    const d = toGreen(), g = green();
+    const from = gps.mark && gps.pos ? yardsBetween(gps.mark, gps.pos) : null;
+    let main;
+    if (!gps.pos) main = `<p class="muted">Finding your position… this is quicker out in the open.</p>`;
+    else if (d != null) main = `<div class="live"><small>Centre of green · live</small><strong>${d}</strong><span>yd${gps.acc ? ` · GPS ±${Math.round(gps.acc * YD)} yd` : ''}</span></div>`;
+    else main = `<p class="muted">Hole ${S.hole + 1}’s green has not been marked yet. Stand in the middle of the green once and mark it; after that you get live yardage on this hole.</p>`;
+    return `<div class="gps on">${main}
+      <div class="gpsbtns">
+        ${gps.pos ? `<button class="mini" data-act="markgreen">${g ? 'Re-mark green here' : 'Mark green here'}</button>` : ''}
+        ${gps.pos ? `<button class="mini" data-act="markball">${gps.mark ? 'Clear shot measure' : 'Measure a shot'}</button>` : ''}
+        <button class="mini" data-act="gps">Turn GPS off</button>
+      </div>
+      ${from != null ? `<p class="aim">${from} yd from where you hit</p>` : ''}</div>`;
   }
 
   function caddyView() {
@@ -234,9 +338,14 @@
       <div>
         <small>Hole</small><h1>${i + 1}</h1>
         <p>Par ${par(i)} <span>·</span> ${yards(i)} yd <span>·</span> SI ${si(i)}</p>
-        <p class="pill">${sh ? `You receive ${sh} ${sh === 1 ? 'shot' : 'shots'}` : 'No shots here'}</p>
+        <p class="pill">${sh ? `You receive ${sh} ${sh === 1 ? 'shot' : 'shots'}` : 'No shots here'}${toGreen() != null ? ` · ${toGreen()} yd to green` : ''}</p>
       </div>
       <button class="arrow" data-act="next" aria-label="Next hole" ${i === 17 ? 'disabled' : ''}>›</button>
+    </section>
+
+    <section class="card flag">
+      <div class="row stack"><label>Flag on this green</label><div class="seg tees" role="group">${Object.entries(PINS).map(([k, p]) =>
+        `<button data-act="pin" data-v="${k}" aria-pressed="${pin() === p}"><i style="background:${p.colour}"></i>${p.name} · ${p.where}</button>`).join('')}</div></div>
     </section>
 
     <section class="card notes">
@@ -246,25 +355,19 @@
       ${h.note ? `<p class="callout">${h.note}</p>` : ''}
     </section>
 
-    <section class="card cond">
-      <h2>Conditions</h2>
-      <div class="row"><label id="lw">Wind</label>
-        <div class="stepper" role="group" aria-labelledby="lw"><button data-act="wind" data-v="-2" aria-label="Less wind">−</button><output>${S.wind ? S.wind + ' mph' : 'Calm'}</output><button data-act="wind" data-v="2" aria-label="More wind">+</button></div></div>
-      ${S.wind ? `<div class="row"><label>Direction</label>${seg('windDir', S.windDir, [['into', 'Into'], ['down', 'Behind'], ['l2r', 'L → R', 'Left to right'], ['r2l', 'R → L', 'Right to left']])}</div>` : ''}
-      <div class="row"><label>Ground</label>${seg('ground', S.ground, [['soft', 'Soft'], ['normal', 'Normal'], ['firm', 'Firm']])}</div>
-      <div class="row"><label>Cold day</label>${seg('cold', S.cold, [['false', 'No'], ['true', 'Yes']])}</div>
-    </section>
+    ${condCard()}
 
     ${planCard(i)}
 
     <section class="card shot">
       <h2>Shot calculator</h2>
+      <div id="gpsbox">${gpsBox()}</div>
       <div class="dist">
         <button data-act="dist" data-v="-10" aria-label="10 yards less">−10</button><button data-act="dist" data-v="-1" aria-label="1 yard less">−1</button>
-        <output id="distout"><strong>${shot.dist}</strong> yd to the pin</output>
+        <output id="distout"><strong>${shot.dist}</strong> yd to middle of green</output>
         <button data-act="dist" data-v="1" aria-label="1 yard more">+1</button><button data-act="dist" data-v="10" aria-label="10 yards more">+10</button>
       </div>
-      <input id="distrange" type="range" min="5" max="300" value="${shot.dist}" aria-label="Distance to the pin in yards">
+      <input id="distrange" type="range" min="5" max="300" value="${shot.dist}" aria-label="Distance to the middle of the green in yards">
       <div class="row"><label>Lie</label>${seg('lie', shot.lie, [['tee', 'Tee'], ['fairway', 'Fairway'], ['rough', 'Rough'], ['deep', 'Deep'], ['bunker', 'Sand']])}</div>
       <div class="row"><label>Slope</label>${seg('slope', shot.slope, [[-2, '↓↓', 'Steeply downhill'], [-1, '↓', 'Downhill'], [0, 'Level'], [1, '↑', 'Uphill'], [2, '↑↑', 'Steeply uphill']])}</div>
       <div id="shotresult" aria-live="polite">${shotResult()}</div>
@@ -350,20 +453,74 @@
   function goHole(i) {
     S.hole = Math.max(0, Math.min(17, i)); S.tab = 'caddy';
     const p = plan(S.hole), last = p && p.steps[p.steps.length - 1];
-    shot = { dist: last ? Math.max(5, Math.min(300, last.dist)) : 150, lie: par(S.hole) === 3 ? 'tee' : 'fairway', slope: HOLES[S.hole].slope || 0 };
+    shot = { dist: last ? Math.max(5, Math.min(300, last.centre)) : 150, lie: par(S.hole) === 3 ? 'tee' : 'fairway', slope: HOLES[S.hole].slope || 0 };
+    const d = toGreen();
+    if (d != null) { shot.dist = Math.max(5, Math.min(300, d)); shot.touched = true; }
     render(false);
   }
   /* keep the calculator on the plan's approach number until the player changes it */
   function syncShot() {
     if (shot.touched) return;
     const p = plan(S.hole), last = p && p.steps[p.steps.length - 1];
-    if (last) shot.dist = Math.max(5, Math.min(300, last.dist));
+    if (last) shot.dist = Math.max(5, Math.min(300, last.centre));
   }
   function setDist(v) {
     shot.dist = Math.max(5, Math.min(300, Math.round(v))); shot.touched = true;
-    $('#distout').innerHTML = `<strong>${shot.dist}</strong> yd to the pin`;
+    $('#distout').innerHTML = `<strong>${shot.dist}</strong> yd to middle of green`;
     $('#distrange').value = shot.dist;
     $('#shotresult').innerHTML = shotResult();
+  }
+
+  /* ---------- live weather (Open-Meteo, no key needed) ---------- */
+  let wxBusy = false, wxErr = '';
+  async function fetchWeather() {
+    wxBusy = true; wxErr = ''; render(true);
+    try {
+      const url = 'https://api.open-meteo.com/v1/forecast?latitude=51.6295&longitude=-0.443'
+        + '&current=temperature_2m,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m'
+        + '&daily=precipitation_sum&past_days=3&forecast_days=1&wind_speed_unit=mph&timezone=Europe%2FLondon';
+      const res = await fetch(url);
+      if (!res.ok) throw Error(res.status);
+      const j = await res.json(), c = j.current;
+      const rain3 = Math.round((j.daily.precipitation_sum || []).reduce((a, b) => a + (b || 0), 0));
+      S.wx = { time: (c.time || '').slice(11, 16), temp: Math.round(c.temperature_2m), wind: Math.round(c.wind_speed_10m),
+        from: Math.round(c.wind_direction_10m), gust: Math.round(c.wind_gusts_10m), rain3 };
+      S.wind = Math.min(40, S.wx.wind); S.windFrom = S.wx.from; S.temp = S.wx.temp; S.rain = c.precipitation > 0;
+      S.ground = rain3 >= 20 ? 'muddy' : rain3 >= 8 ? 'soft' : rain3 < 1 && S.temp >= 16 ? 'firm' : 'normal';
+    } catch {
+      wxErr = 'Could not fetch the weather. Check your signal, or set the conditions by hand.';
+    }
+    wxBusy = false; syncShot(); render(true);
+  }
+
+  /* ---------- GPS control ---------- */
+  let lastDraw = 0, drawTimer = 0;
+  function onFix(force) {
+    const d = toGreen();
+    if (d != null) { shot.dist = Math.max(5, Math.min(300, d)); shot.touched = true; }
+    const el = document.activeElement, busy = el && el.matches && el.matches('input');
+    clearTimeout(drawTimer);
+    if (S.tab !== 'caddy' || !gps.on) return;
+    const wait = 2000 - (Date.now() - lastDraw);
+    if (!force && (busy || wait > 0)) { drawTimer = setTimeout(() => onFix(false), Math.max(wait, 500)); return; }
+    lastDraw = Date.now(); render(true);
+  }
+  function startGps() {
+    if (!navigator.geolocation || !window.isSecureContext) { gps.err = 'GPS is not available here. Open the site over https on your phone.'; return render(true); }
+    gps.on = true; gps.err = '';
+    gps.watch = navigator.geolocation.watchPosition(p => {
+      gps.pos = [p.coords.latitude, p.coords.longitude]; gps.acc = p.coords.accuracy; onFix(false);
+    }, e => {
+      /* a dropped fix is normal on the course: keep watching unless permission was refused */
+      if (e.code === 1) stopGps('Location permission was refused. Allow it for this site in your browser settings.');
+    }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+    render(true);
+  }
+  function stopGps(err) {
+    if (gps.watch != null) navigator.geolocation.clearWatch(gps.watch);
+    clearTimeout(drawTimer);
+    gps = { on: false, pos: null, acc: null, err: err || '', mark: null, watch: null };
+    shot.touched = false; syncShot(); render(true);
   }
 
   /* ---------- events ---------- */
@@ -375,9 +532,15 @@
     setup: () => { S.welcomed = true; S.tab = 'bag'; render(false); },
     dismiss: () => { S.welcomed = true; render(true); },
     wind: v => { S.wind = Math.max(0, Math.min(40, S.wind + +v)); syncShot(); render(true); },
-    windDir: v => { S.windDir = v; syncShot(); render(true); },
+    windDir: v => { S.windDir = v; S.windFrom = null; syncShot(); render(true); },
     ground: v => { S.ground = v; syncShot(); render(true); },
-    cold: v => { S.cold = v === 'true'; syncShot(); render(true); },
+    temp: v => { S.temp = Math.max(-5, Math.min(40, S.temp + +v)); syncShot(); render(true); },
+    pin: v => { S.pins[S.hole] = v; render(true); },
+    rain: v => { S.rain = v === 'true'; syncShot(); render(true); },
+    weather: () => fetchWeather(),
+    gps: () => (gps.on ? stopGps() : startGps()),
+    markgreen: () => { if (gps.pos) { S.greens[S.hole] = gps.pos.map(n => +n.toFixed(6)); onFix(true); } },
+    markball: () => { gps.mark = gps.mark ? null : gps.pos; render(true); },
     lie: v => { shot.lie = v; render(true); },
     slope: v => { shot.slope = +v; render(true); },
     dist: v => setDist(shot.dist + +v),
@@ -390,7 +553,7 @@
     hcp: v => { S.hcp = Math.max(0, Math.min(54, S.hcp + +v)); S.welcomed = true; render(true); },
     tee: v => { S.tee = v; S.welcomed = true; render(true); },
     resetbag: () => { S.bag = [...DEFAULT_BAG]; S.carry = {}; render(true); },
-    newround: () => { if (confirm('Clear all scores and start a new round?')) { S.scores = {}; S.hole = 0; goHole(0); } },
+    newround: () => { if (confirm('Clear all scores and start a new round?')) { S.scores = {}; S.pins = {}; S.hole = 0; goHole(0); } },
   };
   document.addEventListener('click', e => {
     const el = e.target.closest('[data-act]');
@@ -415,5 +578,5 @@
   });
 
   goHole(S.hole);
-  window.__caddy = { S, plan, recommend, playsLike, bag, totals };
+  window.__caddy = { S, plan, recommend, playsLike, bag, totals, windParts, airFactor };
 })();
