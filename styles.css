@@ -272,6 +272,22 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
 :lang(zh) body, html:lang(zh) { line-height: 1.6; }
 html:lang(zh) .brand span, html:lang(zh) .card h3, html:lang(zh) .rec small, html:lang(zh) small { letter-spacing: .04em; }
 
+.holebar {
+  position: absolute; left: 0; right: 0; top: 100%; z-index: -1; display: flex; align-items: stretch;
+  background: var(--green-700); color: #f3ecdc; box-shadow: 0 2px 8px #0003;
+  transform: translateY(-8px); opacity: 0; visibility: hidden; transition: transform .18s ease, opacity .18s ease, visibility .18s;
+}
+.holebar.show { transform: none; opacity: 1; visibility: visible; }
+.holebar button { border: 0; background: none; color: inherit; min-height: 40px; }
+.holebar button:not(.where) { flex: none; width: 52px; font-size: 1.5rem; line-height: 1; }
+.holebar .where { flex: 1; min-width: 0; font-size: .92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.holebar .where b { font-weight: 700; color: #ecd6a2; }
+main.from-right { animation: from-right .2s ease-out; }
+main.from-left { animation: from-left .2s ease-out; }
+@keyframes from-right { from { opacity: .35; transform: translateX(36px); } }
+@keyframes from-left { from { opacity: .35; transform: translateX(-36px); } }
+@media (prefers-reduced-motion: reduce) { main.from-right, main.from-left { animation: none; } .holebar { transition: none; } }
+
 /* ---------- fold-away cards ---------- */
 details.card > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; min-height: 28px; }
 details.card > summary::-webkit-details-marker { display: none; }

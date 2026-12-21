@@ -275,6 +275,27 @@
   }
   const ALL = [...Array(18).keys()];
 
+  /* A slim bar under the header that names the hole once the big hole panel has
+     scrolled out of sight, so the hole on show is always visible. */
+  let barShown = false;
+  function holeBar() {
+    if (S.tab !== 'caddy') return '';
+    const i = S.hole, d = toGreen(), live = d != null && d <= 900;
+    const dist = live ? L(`${d} yd to the middle`, `距果岭中心 ${d} 码`) : L(`${yards(i)} yd`, `${yards(i)} 码`);
+    return `<div class="holebar${barShown ? ' show' : ''}" id="holebar">
+      <button data-act="prev" aria-label="${L('Previous hole', '上一洞')}" ${i === 0 ? 'disabled' : ''}>‹</button>
+      <button class="where" data-act="top" aria-label="${L(`Showing hole ${i + 1}. Back to the top.`, `当前第 ${i + 1} 洞。回到顶部。`)}">${L(`<b>Hole ${i + 1}</b> · Par ${par(i)} · ${dist}`, `<b>第 ${i + 1} 洞</b> · 标准杆 ${par(i)} · ${dist}`)}</button>
+      <button data-act="next" aria-label="${L('Next hole', '下一洞')}" ${i === 17 ? 'disabled' : ''}>›</button>
+    </div>`;
+  }
+  function syncBar() {
+    const bar = $('#holebar'), hero = $('.hero'), top = $('.top');
+    if (!bar || !hero || !top) { barShown = false; return; }
+    barShown = hero.getBoundingClientRect().bottom < top.getBoundingClientRect().bottom + 4;
+    bar.classList.toggle('show', barShown);
+  }
+  window.addEventListener('scroll', syncBar, { passive: true });
+
   function header() {
     const t = tee();
     return `<header class="top">
@@ -285,7 +306,7 @@
       <div class="topright"><button class="langbtn" data-act="lang" lang="${L('zh', 'en')}" aria-label="${L('切换到中文', 'Switch to English')}">${L('中文', 'EN')}</button>
       <button class="teechip" data-act="tab" data-v="bag" aria-label="${L(`Playing from the ${t.name} tees, handicap ${S.hcp}. Change in Bag.`, `从${tn(t)}出发，差点 ${S.hcp}。可在“球包”中更改。`)}">
         <i style="background:${t.colour}"></i><span>${tn(t)} · ${S.hcp}</span>${S.comp ? `<b class="compchip">${L('Comp', '比赛')}</b>` : ''}
-      </button></div>
+      </button></div>${holeBar()}
     </header>`;
   }
 
@@ -757,6 +778,7 @@
 
   function render(keepScroll) {
     const y = window.scrollY;
+    if (!keepScroll || S.tab !== 'caddy') barShown = false;
     const views = { caddy: caddyView, card: cardView, bag: bagView };
     const tabs = [['caddy', L('Caddy', '球童'), '<path d="M6 21V4l11 4.5L6 13"/><path d="M3 21h10"/>'],
       ['card', L('Scorecard', '记分卡'), '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>'],
@@ -768,6 +790,10 @@
     document.documentElement.lang = L('en-GB', 'zh-Hans');
     document.title = L('Moor Park · High Course · Virtual Caddy', 'Moor Park · High 球场 · 虚拟球童');
     window.scrollTo(0, keepScroll ? y : 0);
+    /* keep the current hole in the middle of the row of hole buttons */
+    const cur = $('.strip [aria-current="true"]');
+    if (cur) { const s = cur.parentNode; s.scrollLeft += cur.getBoundingClientRect().left - s.getBoundingClientRect().left - (s.clientWidth - cur.offsetWidth) / 2; }
+    syncBar();
     save();
   }
 
@@ -778,12 +804,13 @@
     const p = plan(S.hole), last = p && p.steps[p.steps.length - 1];
     return last ? Math.max(5, Math.min(300, last.centre)) : 150;
   }
-  function goHole(i) {
+  function goHole(i, dir) {
     S.hole = Math.max(0, Math.min(17, i)); S.tab = 'caddy';
     shot = { dist: startDist(), lie: par(S.hole) === 3 ? 'tee' : 'fairway', slope: HOLES[S.hole].slope || 0 };
     const d = toGreen();
     if (d != null && d <= 900) { shot.dist = Math.max(5, Math.min(300, d)); shot.touched = true; }
     render(false);
+    if (dir) $('main').classList.add(dir === 'next' ? 'from-right' : 'from-left');
   }
   /* keep the calculator on the plan's approach number until the player changes it */
   function syncShot() {
@@ -868,8 +895,9 @@
     tab: v => { if (v !== S.tab) history.pushState({ tab: v }, ''); S.tab = v; render(false); },
     hole: v => goHole(+v),
     lang: v => { commitFields(); S.lang = v === 'en' || v === 'zh' ? v : (S.lang === 'zh' ? 'en' : 'zh'); wxErr = ''; render(true); },
-    prev: () => goHole(S.hole - 1),
-    next: () => goHole(S.hole + 1),
+    prev: () => { if (S.hole > 0) goHole(S.hole - 1, 'prev'); },
+    next: () => { if (S.hole < 17) goHole(S.hole + 1, 'next'); },
+    top: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
     setup: () => { S.welcomed = true; history.pushState({ tab: 'bag' }, ''); S.tab = 'bag'; render(false); },
     dismiss: () => { S.welcomed = true; render(true); },
     wind: v => { S.wind = Math.max(0, Math.min(40, S.wind + +v)); S.wxMode = 'hand'; syncShot(); render(true); },
@@ -948,6 +976,27 @@
   document.addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.fold; if (k) { S.open[k] = e.target.open; save(); } }, true);
   window.addEventListener('pagehide', () => { commitFields(); save(); });
   window.addEventListener('popstate', e => { S.tab = (e.state && e.state.tab) || 'caddy'; render(false); });
+
+  /* Swipe left for the next hole, right for the previous one. Left alone: the
+     hole map (the ring is dragged there), anything that scrolls sideways, the
+     distance slider, and the screen edges, which belong to the browser. */
+  let sw = null;
+  document.addEventListener('touchstart', e => {
+    sw = null;
+    if (S.tab !== 'caddy' || e.touches.length !== 1) return;
+    const t = e.touches[0];
+    if (t.clientX < 24 || t.clientX > window.innerWidth - 24) return;
+    if (e.target.closest && e.target.closest('#holemap, .strip, input, table')) return;
+    sw = { x: t.clientX, y: t.clientY, at: Date.now() };
+  }, { passive: true });
+  document.addEventListener('touchend', e => {
+    const s = sw; sw = null;
+    if (!s || dragging || S.tab !== 'caddy') return;
+    const t = e.changedTouches[0], dx = t.clientX - s.x, dy = t.clientY - s.y;
+    if (Date.now() - s.at > 700 || Math.abs(dx) < 70 || Math.abs(dx) < 2.5 * Math.abs(dy)) return;
+    actions[dx < 0 ? 'next' : 'prev']();
+  }, { passive: true });
+  document.addEventListener('touchcancel', () => { sw = null; });
 
   let toastTimer = 0;
   function toast(msg) {
