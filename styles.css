@@ -257,6 +257,8 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
 .why b { font-variant-numeric: tabular-nums; flex: none; }
 .why .up b, .digest .up { color: #a4421c; }
 .why .down b, .digest .down { color: #1c6b4a; }
+.why .sum { font-weight: 700; background: #faf6ea; }
+.mini.next { margin-top: 12px; width: 100%; min-height: 44px; font-size: .95rem; }
 .why .flat { color: var(--muted); font-size: .86rem; }
 .wx span { display: block; font-weight: 400; color: var(--muted); margin-top: 2px; }
 .muted .link, .wx .link { padding: 0; font-size: inherit; }

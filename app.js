@@ -171,12 +171,12 @@
     return (Math.atan2(y, x) / p + 360) % 360;
   }
 
+  /* no driver off the deck, no woods from sand, nothing long from deep rough */
+  const usable = (clubs, lie) => clubs.filter(c => (lie === 'tee' || c.group !== 'Driver')
+    && (lie !== 'bunker' || c.group !== 'Woods') && (lie !== 'deep' || c.group === 'Wedges' || c.m >= 5));
   /* pick a club for an effective carry of `need` yards */
   function recommend(need, lie) {
-    let clubs = bag();
-    if (lie !== 'tee') clubs = clubs.filter(c => c.group !== 'Driver');
-    if (lie === 'bunker') clubs = clubs.filter(c => c.group !== 'Woods');
-    if (lie === 'deep') clubs = clubs.filter(c => c.group === 'Wedges' || c.m >= 5);
+    const clubs = usable(bag(), lie);
     if (!clubs.length) return null;
     const longest = clubs[0], shortest = clubs[clubs.length - 1];
     if (lie === 'bunker' && need <= 40) {
@@ -206,49 +206,69 @@
   }
 
   /* ---------- hole plan ---------- */
-  function plan(i) {
-    const clubs = bag(), h = HOLES[i], Y = yards(i), slope = h.slope || 0;
-    if (!clubs.length) return null;
-    const steps = [];
-    if (par(i) === 3) {
-      const need = playsLike(toPin(Y), 'tee', slope);
-      steps.push({ label: L('Tee shot', '开球'), rec: recommend(need, 'tee'), dist: toPin(Y), centre: Y, need, left: 0 });
-      return { steps, on: 1 };
-    }
-    const fairway = clubs.filter(c => c.group !== 'Driver');
-    const wf = airFactor();
-    const reach = fairway.length ? fairway[0].yd / (wf * (1 + 0.04 * slope) * RELEASE[S.ground]) : 0;
+  /* The shots from Y yards out to the hole, starting from the given lie. From the
+     tee that is the whole game plan; from anywhere else it is what is left of it. */
+  function route(i, Y, lie, slope0) {
+    const all = bag(), h = HOLES[i];
+    if (!all.length) return null;
+    const steps = [], wf = airFactor();
+    const fairway = usable(all, 'fairway');
     const wedge = [...fairway].sort((a, b) => Math.abs(a.yd - 100) - Math.abs(b.yd - 100))[0];
     const leave = wedge ? wedge.yd : 100;
-
-    const driver = clubs.find(c => c.group === 'Driver');
-    let teeClub = h.position && fairway.length ? fairway[0] : (driver || clubs[0]);
     let left = Y;
-    let d = Math.min(Math.round(total(teeClub) / wf), left);
-    left -= d;
-    steps.push({ label: L('Tee shot', '开球'), club: teeClub, dist: d, left,
-      how: h.position ? L('For position', '以落点为主') : '' });
 
+    /* a tee shot for position or length, unless the green is in reach from the tee */
+    if (lie === 'tee' && par(i) !== 3 && playsLike(toPin(Y), 'tee', slope0) > all[0].yd + 8) {
+      const driver = all.find(c => c.group === 'Driver');
+      const teeClub = h.position && fairway.length ? fairway[0] : (driver || all[0]);
+      const full = Math.round(total(teeClub) / wf), d = Math.min(full, left);
+      left -= d;
+      steps.push({ label: L('Tee shot', '开球'), club: teeClub, lie: 'tee', dist: d, full, left, how: h.position ? L('For position', '以落点为主') : '' });
+    }
     let guard = 0;
-    while (left > reach + 8 && fairway.length && guard++ < 4) {
-      const want = left - leave;
-      const longest = fairway[0], far = Math.round(total(longest) / wf);
-      let club = longest, go = far;
+    for (;;) {
+      const at = steps.length ? 'fairway' : lie, cl = usable(all, at), slope = steps.length ? (h.slope || 0) : slope0;
+      if (at === 'tee' || !cl.length || guard++ >= 4) break;
+      const reach = cl[0].yd / (wf * (1 + 0.04 * slope) * RELEASE[S.ground] * LIE[at]);
+      if (left <= reach + 8) break;
+      const goes = c => total(c) / (wf * LIE[at]);
+      const want = left - leave, far = Math.round(goes(cl[0]));
+      let club = cl[0], go = far;
       if (want < far) {
-        club = fairway[fairway.length - 1];
-        for (const c of fairway) if (total(c) / wf >= want - 3) club = c;
-        go = Math.min(Math.round(total(club) / wf), Math.round(want));
-        if (want < 40) { go = 0; }
+        club = cl[cl.length - 1];
+        for (const c of cl) if (goes(c) >= want - 3) club = c;
+        go = Math.min(Math.round(goes(club)), Math.round(want));
+        if (want < 40) go = 0;
       }
       if (go <= 0) break;
       left -= go;
-      steps.push({ label: L('Lay up', '过渡杆'), club, dist: go, left, how: left <= reach ? L(`Leaves a full ${wedge.name}`, `留一支全挥${cn(wedge)}`) : '' });
+      steps.push({ label: L('Lay up', '过渡杆'), club, lie: at, dist: go, full: Math.round(goes(club)), left,
+        how: wedge && left <= fairway[0].yd / (wf * (1 + 0.04 * (h.slope || 0)) * RELEASE[S.ground]) ? L(`Leaves a full ${wedge.name}`, `留一支全挥${cn(wedge)}`) : '' });
     }
-    const need = playsLike(toPin(left), 'fairway', slope);
-    const rec = recommend(need, 'fairway');
-    steps.push({ label: left < 30 ? L('Pitch', '劈起') : L('Approach', '攻果岭'), rec, dist: toPin(left), centre: left, need, left: 0 });
-    const twoShot = par(i) === 5 && steps.length === 2 && rec && !rec.out;
+    const at = steps.length ? 'fairway' : lie, slope = steps.length ? (h.slope || 0) : slope0;
+    const need = playsLike(toPin(left), at, slope);
+    const rec = recommend(need, at);
+    steps.push({ label: left < 30 ? L('Pitch', '劈起') : at === 'tee' ? L('Tee shot', '开球') : L('Approach', '攻果岭'), rec, lie: at, slope, dist: toPin(left), centre: left, need, left: 0 });
+    const twoShot = par(i) === 5 && lie === 'tee' && steps.length === 2 && rec && !rec.out;
     return { steps, on: steps.length, twoShot, leave, wedge };
+  }
+  const plan = i => route(i, yards(i), 'tee', HOLES[i].slope || 0);
+
+  /* how far a club goes today against its stock carry, line by line */
+  function clubLedger(c, lie) {
+    const roll = 1 + ROLL[c.group] * GROUND[S.ground] * (S.rain ? 0.5 : 1);
+    const parts = [
+      [S.wind ? L(`Wind ${S.wind} mph, ${windWords()}`, `风 ${S.wind} mph，${windWords()}`) : '', 1 / windFactor()],
+      [L(`${S.temp}°C, ${S.temp < STOCK_TEMP ? 'colder' : 'warmer'} than stock`, `${S.temp}°C，比标准日${S.temp < STOCK_TEMP ? '冷' : '暖'}`), 1 / tempFactor()],
+      [L('Raining', '下雨'), S.rain ? 1 / 1.02 : 1],
+      [L(LIE_NAME[lie], LIE_ZH[lie]) || '', 1 / LIE[lie]],
+      [L(`Run on ${S.ground} ground`, `落地滚动（地面${GROUND_ZH[S.ground]}）`), roll],
+    ];
+    let run = c.yd;
+    const rows = parts.filter(p => p[1] !== 1).map(([label, f]) => { const x = run * (f - 1); run *= f; return { label, x, yd: Math.round(x) }; });
+    const goes = Math.round(total(c) / (airFactor() * LIE[lie])), gap = goes - c.yd - rows.reduce((s, r) => s + r.yd, 0);
+    if (gap && rows.length) rows.reduce((m, r) => Math.abs(r.x) > Math.abs(m.x) ? r : m).yd += gap;
+    return { goes, rows: rows.filter(r => r.yd) };
   }
 
   /* ---------- rendering ---------- */
@@ -354,9 +374,26 @@
       const d = toPin(shot.dist);
       return `<div class="rec comp"><div><small>${L(`${pin().name} flag · ${pin().where} pin`, `${pin().zh} · ${pin().wzh}旗位`)}</small><strong>${d} ${L('yd', '码')}</strong><span>${pinOff() ? L(`${Math.abs(pinOff())} yd ${pinOff() > 0 ? 'past' : 'short of'} the middle`, `比果岭中心${pinOff() > 0 ? '远' : '近'} ${Math.abs(pinOff())} 码`) : L('the middle of the green', '果岭中心')}</span></div></div>`;
     }
-    const d = toPin(shot.dist), need = playsLike(d, shot.lie, shot.slope);
-    const r = recommend(need, shot.lie);
-    if (!r) return `<p class="muted">${L('Add some clubs in Bag to get a recommendation.', '请先在“球包”里添加球杆，才能给出建议。')}</p>`;
+    const rt = route(S.hole, shot.dist, shot.lie, shot.slope), s = rt && rt.steps[0];
+    if (!s || (s.rec === null)) return `<p class="muted">${L('Add some clubs in Bag to get a recommendation.', '请先在“球包”里添加球杆，才能给出建议。')}</p>`;
+    if (!s.rec) {
+      /* a tee shot or lay-up: the green is not on from here */
+      const lg = clubLedger(s.club, s.lie), a = aim(s.dist), eased = s.dist < lg.goes - 5;
+      return `<div class="rec">
+        <div><small>${[s.label, s.how].filter(Boolean).join(' · ')}</small><strong>${esc(cn(s.club))}</strong><span>${L(`stock ${s.club.yd} yd`, `标准 ${s.club.yd} 码`)}</span></div>
+        <div class="plays"><small>${L('Leaves', '剩余')}</small><strong>${s.left}</strong><span>${L('yd to the middle', '码到果岭中心')}</span></div>
+      </div>
+      <ul class="why" aria-label="${L('How today changes this club from your stock number', '今天的条件对这支杆标准距离的影响')}">
+        <li><span>${L(`${esc(s.club.name)}, stock carry`, `${esc(cn(s.club))}，标准落点`)}</span><b>${s.club.yd}</b></li>
+        ${lg.rows.map(x => `<li class="${x.yd < 0 ? 'up' : 'down'}"><span>${x.label}</span><b>${x.yd > 0 ? '+' : '−'}${Math.abs(x.yd)}</b></li>`).join('')}
+        <li class="sum"><span>${L('Goes about, today', '今天大约打')}</span><b>${lg.goes}</b></li>
+      </ul>
+      ${eased ? `<p class="detail">${L(`Play it ${s.dist} yd, short of a full one, to leave your number.`, `收着打 ${s.dist} 码，不用全挥，留下顺手的距离。`)}</p>` : ''}
+      ${a ? `<p class="aim">${L(`${a} for the crosswind`, `${a}，修正侧风`)}</p>` : ''}
+      ${groundTip() && s.lie !== 'tee' ? `<p class="detail">${groundTip()}</p>` : ''}
+      <button class="mini next" data-act="nextshot" data-v="${s.left}">${L(`Next shot: ${s.left} yd left →`, `下一杆：还剩 ${s.left} 码 →`)}</button>`;
+    }
+    const d = toPin(shot.dist), r = s.rec;
     const lg = ledger(d, shot.lie, shot.slope), plays = lg.plays, diff = plays - d, a = aim(d);
     return `<div class="rec">
       <div><small>${r.how}</small><strong>${esc(cn(r.club))}</strong><span>${L(`stock ${r.club.yd} yd`, `标准 ${r.club.yd} 码`)}</span></div>
@@ -680,7 +717,7 @@
         <button data-act="dist" data-v="1" aria-label="${L('1 yard more', '加 1 码')}">+1</button><button data-act="dist" data-v="10" aria-label="${L('10 yards more', '加 10 码')}">+10</button>
       </div>
       <div id="shotresult" aria-live="polite">${shotResult()}</div>
-      <input id="distrange" type="range" min="5" max="300" value="${shot.dist}" aria-label="${L('Distance to the middle of the green in yards', '到果岭中心的距离（码）')}">
+      <input id="distrange" type="range" min="5" max="${MAXD}" value="${shot.dist}" aria-label="${L('Distance to the middle of the green in yards', '到果岭中心的距离（码）')}">
       ${S.comp ? '' : `<div class="row"><label>${L('Lie', '球位')}</label>${seg('lie', shot.lie, [['tee', L('Tee', '球座')], ['fairway', L('Fairway', '球道')], ['rough', L('Rough', '长草')], ['deep', L('Deep', '深草')], ['bunker', L('Sand', '沙坑')]])}</div>
       <div class="row"><label>${L('Slope', '坡度')}</label>${seg('slope', shot.slope, [[-2, '↓↓', L('Steeply downhill', '大下坡')], [-1, '↓', L('Downhill', '下坡')], [0, L('Level', '平')], [1, '↑', L('Uphill', '上坡')], [2, '↑↑', L('Steeply uphill', '大上坡')]])}</div>`}
     </section>
@@ -797,30 +834,22 @@
     save();
   }
 
-  /* the distance the shot card opens on: the plan's approach, or in competition
-     mode a number that owes nothing to club choice */
-  function startDist() {
-    if (S.comp) return par(S.hole) === 3 ? Math.min(300, yards(S.hole)) : 150;
-    const p = plan(S.hole), last = p && p.steps[p.steps.length - 1];
-    return last ? Math.max(5, Math.min(300, last.centre)) : 150;
-  }
+  /* every hole opens on its first shot: the card yardage, from the tee */
+  const MAXD = 600;
+  const startDist = () => Math.max(5, Math.min(MAXD, yards(S.hole)));
+  /* with GPS on, you are on the tee until you have walked 30 yd down the hole */
+  const autoLie = d => (d >= yards(S.hole) - 30 ? 'tee' : 'fairway');
   function goHole(i, dir) {
     S.hole = Math.max(0, Math.min(17, i)); S.tab = 'caddy';
-    shot = { dist: startDist(), lie: par(S.hole) === 3 ? 'tee' : 'fairway', slope: HOLES[S.hole].slope || 0 };
+    shot = { dist: startDist(), lie: 'tee', slope: HOLES[S.hole].slope || 0 };
     const d = toGreen();
-    if (d != null && d <= 900) { shot.dist = Math.max(5, Math.min(300, d)); shot.touched = true; }
+    if (d != null && d <= 900) { shot.dist = Math.max(5, Math.min(MAXD, d)); shot.touched = true; if (!shot.lieSet) shot.lie = autoLie(d); }
     render(false);
     if (dir) $('main').classList.add(dir === 'next' ? 'from-right' : 'from-left');
   }
-  /* keep the calculator on the plan's approach number until the player changes it */
-  function syncShot() {
-    if (shot.touched || S.comp) return;
-    const p = plan(S.hole), last = p && p.steps[p.steps.length - 1];
-    if (last) shot.dist = Math.max(5, Math.min(300, last.centre));
-  }
   const distText = () => L(`<strong>${shot.dist}</strong> yd to middle of green`, `<strong>${shot.dist}</strong> 码 · 到果岭中心`);
   function setDist(v) {
-    shot.dist = Math.max(5, Math.min(300, Math.round(v))); shot.touched = true;
+    shot.dist = Math.max(5, Math.min(MAXD, Math.round(v))); shot.touched = true;
     $('#distout').innerHTML = distText();
     $('#distrange').value = shot.dist;
     $('#shotresult').innerHTML = shotResult();
@@ -849,7 +878,7 @@
       wxErr = S.wx ? L('Could not update the weather, so these are the last numbers. Check your signal or set them by hand.', '无法更新天气，以下是上一次的数据。请检查信号，或手动设置。')
         : L('Could not fetch the weather. Check your signal, or set the conditions by hand.', '无法获取天气。请检查信号，或手动设置条件。');
     }
-    wxBusy = false; syncShot();
+    wxBusy = false;
     if (!quiet || (S.tab === 'caddy' && calm())) render(true); else save();
   }
   /* in Live mode the weather refreshes itself when the page opens or the phone
@@ -864,7 +893,7 @@
   let lastDraw = 0, drawTimer = 0;
   function onFix(force) {
     const d = toGreen();
-    if (d != null && d <= 900) { shot.dist = Math.max(5, Math.min(300, d)); shot.touched = true; }
+    if (d != null && d <= 900) { shot.dist = Math.max(5, Math.min(MAXD, d)); shot.touched = true; if (!shot.lieSet) shot.lie = autoLie(d); }
     const el = document.activeElement, busy = el && el.matches && el.matches('input');
     clearTimeout(drawTimer);
     if (S.tab !== 'caddy' || !gps.on) return;
@@ -887,7 +916,7 @@
     if (gps.watch != null) navigator.geolocation.clearWatch(gps.watch);
     clearTimeout(drawTimer);
     gps = { on: false, pos: null, acc: null, err: err || '', mark: null, watch: null };
-    shot.touched = false; syncShot(); render(true);
+    shot.touched = false; shot.dist = startDist(); if (!shot.lieSet) shot.lie = 'tee'; render(true);
   }
 
   /* ---------- events ---------- */
@@ -900,19 +929,19 @@
     top: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
     setup: () => { S.welcomed = true; history.pushState({ tab: 'bag' }, ''); S.tab = 'bag'; render(false); },
     dismiss: () => { S.welcomed = true; render(true); },
-    wind: v => { S.wind = Math.max(0, Math.min(40, S.wind + +v)); S.wxMode = 'hand'; syncShot(); render(true); },
-    windDir: v => { S.windDir = v; S.windFrom = null; S.wxMode = 'hand'; syncShot(); render(true); },
-    windhand: () => { S.windFrom = null; S.wxMode = 'hand'; syncShot(); render(true); },
+    wind: v => { S.wind = Math.max(0, Math.min(40, S.wind + +v)); S.wxMode = 'hand'; render(true); },
+    windDir: v => { S.windDir = v; S.windFrom = null; S.wxMode = 'hand'; render(true); },
+    windhand: () => { S.windFrom = null; S.wxMode = 'hand'; render(true); },
     wxmode: v => { S.wxMode = v === 'hand' ? 'hand' : 'live'; if (S.wxMode === 'live') fetchWeather(); else render(true); },
-    ground: v => { S.ground = v; S.groundBy = Date.now(); syncShot(); render(true); },
-    temp: v => { S.temp = Math.max(-5, Math.min(40, S.temp + +v)); S.wxMode = 'hand'; syncShot(); render(true); },
+    ground: v => { S.ground = v; S.groundBy = Date.now(); render(true); },
+    temp: v => { S.temp = Math.max(-5, Math.min(40, S.temp + +v)); S.wxMode = 'hand'; render(true); },
     pin: v => { S.pins[S.hole] = v; render(true); },
-    rain: v => { S.rain = v === 'true'; S.wxMode = 'hand'; syncShot(); render(true); },
+    rain: v => { S.rain = v === 'true'; S.wxMode = 'hand'; render(true); },
     weather: () => { S.wxMode = 'live'; fetchWeather(); },
     gps: () => (gps.on ? stopGps() : startGps()),
     markgreen: () => { if (gps.pos) { S.greens[S.hole] = gps.pos.map(n => +n.toFixed(6)); onFix(true); } },
     markball: () => { gps.mark = gps.mark ? null : gps.pos; render(true); },
-    lie: v => { shot.lie = v; render(true); },
+    lie: v => { shot.lie = v; shot.lieSet = true; render(true); },
     slope: v => { shot.slope = +v; render(true); },
     dist: v => setDist(shot.dist + +v),
     score: v => {
@@ -923,10 +952,11 @@
     },
     hcp: v => { S.hcp = Math.max(0, Math.min(54, S.hcp + +v)); S.welcomed = true; render(true); },
     tee: v => { S.tee = v; S.welcomed = true; render(true); },
-    comp: v => { commitFields(); S.comp = v === 'true'; tgt.moved = false; if (toGreen() == null || toGreen() > 900) { shot.touched = false; shot.dist = startDist(); } render(true); toast(S.comp ? L('Competition mode on: distances only', '比赛模式已开启：只显示距离') : L('Competition mode off', '比赛模式已关闭')); },
+    comp: v => { commitFields(); S.comp = v === 'true'; tgt.moved = false; render(true); toast(S.comp ? L('Competition mode on: distances only', '比赛模式已开启：只显示距离') : L('Competition mode off', '比赛模式已关闭')); },
     resetbag: () => { if (confirm(L('Reset your clubs and distances to the standard set?', '把球杆和距离恢复为标准配置？'))) { S.bag = [...DEFAULT_BAG]; S.carry = {}; render(true); } },
     savebag: () => { commitFields(); S.welcomed = true; save(); goHole(S.hole); toast(storageOk ? L('Saved: handicap ' + S.hcp + ', ' + (S.bag.length + 1) + ' clubs', '已保存：差点 ' + S.hcp + '，' + (S.bag.length + 1) + ' 支球杆') : L('Could not save on this device', '无法保存在本设备')); },
-    usemap: v => { shot.dist = Math.max(5, Math.min(300, +v)); shot.touched = true; shot.lie = 'fairway'; render(true); toast(L('Shot calculator set to ' + shot.dist + ' yd', '击球计算已设为 ' + shot.dist + ' 码')); },
+    nextshot: v => { shot.dist = Math.max(5, Math.min(MAXD, +v)); shot.touched = true; shot.lie = 'fairway'; shot.lieSet = true; shot.slope = HOLES[S.hole].slope || 0; render(true); },
+    usemap: v => { shot.dist = Math.max(5, Math.min(MAXD, +v)); shot.touched = true; shot.lie = 'fairway'; shot.lieSet = true; render(true); toast(L('Shot calculator set to ' + shot.dist + ' yd', '击球计算已设为 ' + shot.dist + ' 码')); },
     resetmap: () => { tgt.moved = false; render(true); },
     newround: () => { if (confirm(L('Clear all scores and start a new round?', '清除所有成绩并开始新一轮？'))) { S.scores = {}; S.pins = {}; S.hole = 0; goHole(0); } },
   };
@@ -1010,5 +1040,5 @@
   goHole(S.hole);
   autoWeather();
   document.addEventListener('visibilitychange', autoWeather);
-  window.__caddy = { hazards, mapOrigin, geo, landings, S, plan, recommend, playsLike, bag, totals, windParts, airFactor, ledger };
+  window.__caddy = { hazards, mapOrigin, geo, landings, S, plan, recommend, playsLike, bag, totals, windParts, airFactor, ledger, route, clubLedger, shot: () => shot };
 })();
