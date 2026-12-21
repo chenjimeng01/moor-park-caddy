@@ -43,6 +43,9 @@ folds everything else away under one-line headings.
   map, yardage book) and hides club advice, the game plan, plays-like numbers and
   conditions, in line with Rule 4.3 of the Rules of Golf. A competition's local
   rules can still ban distance devices altogether.
+- **English and Chinese** – the whole guide, including the hole notes, is in
+  English and Simplified Chinese. Switch with the button in the header (中文 / EN)
+  or in Bag. A phone set to Chinese starts in Chinese; the choice is remembered.
 - **Scorecard** – enter strokes per hole and see gross, net and Stableford totals.
 - **Bag** – set your handicap and tees, choose up to 14 clubs and enter your own
   carry distances. Blank distances are estimated from your handicap.
@@ -56,6 +59,7 @@ GPS needs the site to be served over https (GitHub Pages is).
 | `index.html` | Page shell |
 | `styles.css` | Styling |
 | `data.js` | Scorecard, hole notes and the club list. Edit this when the card changes. |
+| `zh.js` | Chinese hole notes, in the same order as `data.js`. Other Chinese wording sits beside the English in `app.js`. |
 | `greens.js` | Centre, front and back of each green, from OpenStreetMap |
 | `holemaps.js` | Centre line and map shapes for each hole, from OpenStreetMap |
 | `app.js` | Advice logic, rendering and saved state |

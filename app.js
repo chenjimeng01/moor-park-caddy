@@ -21,6 +21,22 @@
   S.pins = S.pins || {};
   S.open = S.open || {};
   if (S.wxMode !== 'hand') S.wxMode = 'live';
+  if (S.lang !== 'zh' && S.lang !== 'en') S.lang = /^zh/i.test(navigator.language || '') ? 'zh' : 'en';
+
+  /* ---------- language ---------- */
+  /* every piece of wording is written once in English and once in Chinese */
+  const L = (en, zh) => (S.lang === 'zh' ? zh : en);
+  const TEE_ZH = { blue: '蓝T', white: '白T', yellow: '黄T', red: '红T' };
+  const tn = t => L(t.name, TEE_ZH[t.id]);
+  const GROUP_ZH = { Driver: '一号木', Woods: '球道木', Hybrids: '混合杆', Irons: '铁杆', Wedges: '挖起杆' };
+  function cn(c) {
+    if (S.lang !== 'zh') return c.name;
+    const n = parseInt(c.id, 10);
+    return c.id === 'd' ? '一号木' : c.id === 'pw' ? '劈起杆' : c.group === 'Woods' ? `${n}号木` : c.group === 'Hybrids' ? `${n}号混合杆`
+      : c.group === 'Irons' ? `${n}号铁` : `${n}°挖起杆`;
+  }
+  const GROUND_ZH = { muddy: '泥泞', soft: '松软', normal: '正常', firm: '偏硬', tight: '干硬' };
+  const holeText = i => (S.lang === 'zh' && typeof HOLES_ZH !== 'undefined' && HOLES_ZH[i]) || HOLES[i];
   if (typeof GREENS !== 'undefined') S.greens = {};
 
   /* per-shot inputs, reset on each hole */
@@ -41,9 +57,9 @@
   const points = i => S.scores[i] ? Math.max(0, 2 + par(i) + shotsOn(i) - S.scores[i]) : 0;
 
   /* flag colour shows where the pin is: red front, yellow middle, blue back */
-  const PINS = { red: { name: 'Red', where: 'front', off: -10, colour: '#b8433f' },
-    yellow: { name: 'Yellow', where: 'middle', off: 0, colour: '#e3b62f' },
-    blue: { name: 'Blue', where: 'back', off: 10, colour: '#2f5d9b' } };
+  const PINS = { red: { name: 'Red', zh: '红旗', where: 'front', wzh: '前', off: -10, colour: '#b8433f' },
+    yellow: { name: 'Yellow', zh: '黄旗', where: 'middle', wzh: '中', off: 0, colour: '#e3b62f' },
+    blue: { name: 'Blue', zh: '蓝旗', where: 'back', wzh: '后', off: 10, colour: '#2f5d9b' } };
   const pin = () => PINS[S.pins[S.hole]] || PINS.yellow;
   /* a third of the green's mapped depth short or long of the middle; 10 yd if unmapped */
   const mapped = () => (typeof GREENS !== 'undefined' && GREENS[S.hole]) || null;
@@ -65,6 +81,13 @@
     firm: 'Firm: expect a bounce forward, so land it short of the flag.',
     tight: 'Tight, hard turf: the ball releases a long way, so land it well short. Around the green a bump and run is safer than a lofted pitch.',
   };
+  const GROUND_TIP_ZH = {
+    muddy: '泥泞：落地完全不滚，要全程飞到位。当天规则允许时，可改善球位并擦球。',
+    soft: '松软：球基本停在落点附近，直接飞到旗杆。',
+    firm: '偏硬：落地会向前弹跳，落点要放在旗杆前面。',
+    tight: '干硬：球会滚很远，落点要明显放短。果岭周边用低滚球比高抛球更稳妥。',
+  };
+  const groundTip = () => L(GROUND_TIP[S.ground], GROUND_TIP_ZH[S.ground]);
   const total = c => Math.round(c.yd * (1 + ROLL[c.group] * GROUND[S.ground] * (S.rain ? 0.5 : 1)));
 
   /* ---------- playing conditions ---------- */
@@ -100,14 +123,17 @@
   const SLOPE_NAME = { '-2': 'Steeply downhill', '-1': 'Downhill', 1: 'Uphill', 2: 'Steeply uphill' };
   const LIE_NAME = { rough: 'Rough', deep: 'Deep rough', bunker: 'Sand' };
   const RELEASE_NAME = { muddy: 'Muddy, no release on the green', firm: 'Firm, releases on landing', tight: 'Tight, releases a long way' };
+  const SLOPE_ZH = { '-2': '大下坡', '-1': '下坡', 1: '上坡', 2: '大上坡' };
+  const LIE_ZH = { rough: '长草', deep: '深长草', bunker: '沙坑' };
+  const RELEASE_ZH = { muddy: '泥泞，果岭上不滚', firm: '偏硬，落地前滚', tight: '干硬，落地滚很远' };
   function ledger(dist, lie, slope) {
     const parts = [
-      [S.wind ? `Wind ${S.wind} mph, ${windWords()}` : '', windFactor()],
-      [`${S.temp}°C, ${S.temp < STOCK_TEMP ? 'colder' : 'warmer'} than stock`, tempFactor()],
-      ['Raining', S.rain ? 1.02 : 1],
-      [SLOPE_NAME[slope] || '', 1 + 0.04 * slope],
-      [LIE_NAME[lie] || '', LIE[lie]],
-      [RELEASE_NAME[S.ground] || '', RELEASE[S.ground]],
+      [S.wind ? L(`Wind ${S.wind} mph, ${windWords()}`, `风 ${S.wind} mph，${windWords()}`) : '', windFactor()],
+      [L(`${S.temp}°C, ${S.temp < STOCK_TEMP ? 'colder' : 'warmer'} than stock`, `${S.temp}°C，比标准日${S.temp < STOCK_TEMP ? '冷' : '暖'}`), tempFactor()],
+      [L('Raining', '下雨'), S.rain ? 1.02 : 1],
+      [L(SLOPE_NAME[slope], SLOPE_ZH[slope]) || '', 1 + 0.04 * slope],
+      [L(LIE_NAME[lie], LIE_ZH[lie]) || '', LIE[lie]],
+      [L(RELEASE_NAME[S.ground], RELEASE_ZH[S.ground]) || '', RELEASE[S.ground]],
     ];
     let run = dist;
     const rows = parts.filter(p => p[1] !== 1).map(([label, f]) => { const x = run * (f - 1); run *= f; return { label, x, yd: Math.round(x) }; });
@@ -117,13 +143,13 @@
   }
   function aim(dist) {
     const c = windParts().cross, off = Math.round(dist * Math.abs(c) * 0.005);
-    return off >= 2 ? `Aim ${off} yd ${c > 0 ? 'right' : 'left'}` : '';
+    return off >= 2 ? L(`Aim ${off} yd ${c > 0 ? 'right' : 'left'}`, `瞄${c > 0 ? '右' : '左'} ${off} 码`) : '';
   }
   function windWords() {
     const w = windParts();
-    const a = Math.abs(w.head) >= 2 ? (w.head > 0 ? 'into you' : 'behind you') : '';
-    const c = Math.abs(w.cross) >= 2 ? (w.cross > 0 ? 'from the right' : 'from the left') : '';
-    return [a, c].filter(Boolean).join(' and ') || 'light';
+    const a = Math.abs(w.head) >= 2 ? (w.head > 0 ? L('into you', '逆风') : L('behind you', '顺风')) : '';
+    const c = Math.abs(w.cross) >= 2 ? (w.cross > 0 ? L('from the right', '右侧风') : L('from the left', '左侧风')) : '';
+    return [a, c].filter(Boolean).join(L(' and ', '、')) || L('light', '微风');
   }
 
   /* ---------- GPS ---------- */
@@ -155,27 +181,27 @@
     const longest = clubs[0], shortest = clubs[clubs.length - 1];
     if (lie === 'bunker' && need <= 40) {
       const sand = clubs.filter(c => c.group === 'Wedges').sort((a, b) => Math.abs(a.yd - 80) - Math.abs(b.yd - 80))[0] || shortest;
-      return { club: sand, how: 'Splash shot', detail: 'Open the face and take the sand an inch behind the ball.' };
+      return { club: sand, how: L('Splash shot', '沙坑爆炸球'), detail: L('Open the face and take the sand an inch behind the ball.', '打开杆面，从球后约一英寸处入沙。') };
     }
     if (need > longest.yd + 8) {
-      return { club: longest, how: 'Out of reach', short: Math.round(need - longest.yd),
-        detail: lie === 'deep' ? 'Take your medicine: advance it to the fairway and play from there.'
-          : `Your longest club from here leaves about ${Math.round(need - longest.yd)} yd.` };
+      return { club: longest, out: true, how: L('Out of reach', '够不到'), short: Math.round(need - longest.yd),
+        detail: lie === 'deep' ? L('Take your medicine: advance it to the fairway and play from there.', '别硬来：先把球打回球道，再从那里进攻。')
+          : L(`Your longest club from here leaves about ${Math.round(need - longest.yd)} yd.`, `这里用最长的杆之后，大约还剩 ${Math.round(need - longest.yd)} 码。`) };
     }
     if (need < shortest.yd - 4) {
-      if (need < 30) return { club: shortest, how: 'Chip or pitch', detail: 'Inside 30 yards: pick the landing spot, and run it if there is green to work with.' };
+      if (need < 30) return { club: shortest, how: L('Chip or pitch', '切杆或劈起'), detail: L('Inside 30 yards: pick the landing spot, and run it if there is green to work with.', '30 码以内：先选好落点，果岭空间够就让球滚过去。') };
       const pct = Math.round(need / shortest.yd * 20) * 5;
-      return { club: shortest, how: `About ${pct}% swing`, detail: 'A partial wedge. Shorten the backswing and keep the tempo.' };
+      return { club: shortest, how: L(`About ${pct}% swing`, `约 ${pct}% 力度`), detail: L('A partial wedge. Shorten the backswing and keep the tempo.', '半挥挖起杆。缩短上杆幅度，保持节奏。') };
     }
     /* smallest club that covers the number */
     let pick = longest;
     for (const c of clubs) if (c.yd >= need - 2) pick = c;
     const idx = clubs.indexOf(pick), spare = pick.yd - need;
     const shorter = clubs[idx + 1], longer = clubs[idx - 1];
-    let how = 'Full swing', detail = '';
-    if (spare < -2) { how = 'Hit it hard'; detail = 'It is all of your longest club from here.'; }
-    else if (spare > 7) { how = 'Smooth swing'; if (shorter) detail = `Or a hard ${shorter.name} (${shorter.yd}).`; }
-    else if (spare < 3 && longer) detail = `Between clubs? A smooth ${longer.name} (${longer.yd}) takes short out of play.`;
+    let how = L('Full swing', '全挥杆'), detail = '';
+    if (spare < -2) { how = L('Hit it hard', '全力击球'); detail = L('It is all of your longest club from here.', '这里需要你最长的杆全力打。'); }
+    else if (spare > 7) { how = L('Smooth swing', '轻松挥杆'); if (shorter) detail = L(`Or a hard ${shorter.name} (${shorter.yd}).`, `或者全力打${cn(shorter)}（${shorter.yd}）。`); }
+    else if (spare < 3 && longer) detail = L(`Between clubs? A smooth ${longer.name} (${longer.yd}) takes short out of play.`, `两支杆之间？轻松打${cn(longer)}（${longer.yd}），可以避免打短。`);
     return { club: pick, how, detail };
   }
 
@@ -186,7 +212,7 @@
     const steps = [];
     if (par(i) === 3) {
       const need = playsLike(toPin(Y), 'tee', slope);
-      steps.push({ label: 'Tee shot', rec: recommend(need, 'tee'), dist: toPin(Y), centre: Y, need, left: 0 });
+      steps.push({ label: L('Tee shot', '开球'), rec: recommend(need, 'tee'), dist: toPin(Y), centre: Y, need, left: 0 });
       return { steps, on: 1 };
     }
     const fairway = clubs.filter(c => c.group !== 'Driver');
@@ -200,8 +226,8 @@
     let left = Y;
     let d = Math.min(Math.round(total(teeClub) / wf), left);
     left -= d;
-    steps.push({ label: 'Tee shot', club: teeClub, dist: d, left,
-      how: h.position ? 'For position' : '' });
+    steps.push({ label: L('Tee shot', '开球'), club: teeClub, dist: d, left,
+      how: h.position ? L('For position', '以落点为主') : '' });
 
     let guard = 0;
     while (left > reach + 8 && fairway.length && guard++ < 4) {
@@ -216,12 +242,12 @@
       }
       if (go <= 0) break;
       left -= go;
-      steps.push({ label: 'Lay up', club, dist: go, left, how: left <= reach ? `Leaves a full ${wedge.name}` : '' });
+      steps.push({ label: L('Lay up', '过渡杆'), club, dist: go, left, how: left <= reach ? L(`Leaves a full ${wedge.name}`, `留一支全挥${cn(wedge)}`) : '' });
     }
     const need = playsLike(toPin(left), 'fairway', slope);
     const rec = recommend(need, 'fairway');
-    steps.push({ label: left < 30 ? 'Pitch' : 'Approach', rec, dist: toPin(left), centre: left, need, left: 0 });
-    const twoShot = par(i) === 5 && steps.length === 2 && rec && rec.how !== 'Out of reach';
+    steps.push({ label: left < 30 ? L('Pitch', '劈起') : L('Approach', '攻果岭'), rec, dist: toPin(left), centre: left, need, left: 0 });
+    const twoShot = par(i) === 5 && steps.length === 2 && rec && !rec.out;
     return { steps, on: steps.length, twoShot, leave, wedge };
   }
 
@@ -234,8 +260,9 @@
 
   function scoreName(i, strokes) {
     const d = strokes - par(i);
-    if (strokes === 1) return 'Hole in one';
-    return ({ '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', 0: 'Par', 1: 'Bogey', 2: 'Double bogey', 3: 'Triple bogey' })[d] || rel(d);
+    if (strokes === 1) return L('Hole in one', '一杆进洞');
+    return (S.lang === 'zh' ? { '-3': '信天翁', '-2': '老鹰', '-1': '小鸟', 0: '标准杆', 1: '柏忌', 2: '双柏忌', 3: '三柏忌' }
+      : { '-3': 'Albatross', '-2': 'Eagle', '-1': 'Birdie', 0: 'Par', 1: 'Bogey', 2: 'Double bogey', 3: 'Triple bogey' })[d] || rel(d);
   }
 
   function totals(range) {
@@ -253,11 +280,12 @@
     return `<header class="top">
       <div class="brand">
         <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M13 35V6l15 6-15 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/><path d="M5 35c5-3 25-3 30 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
-        <div><strong>Moor Park</strong><span>High Course · Virtual Caddy</span></div>
+        <div><strong>Moor Park</strong><span>${L('High Course · Virtual Caddy', 'High 球场 · 虚拟球童')}</span></div>
       </div>
-      <button class="teechip" data-act="tab" data-v="bag" aria-label="Playing from the ${t.name} tees, handicap ${S.hcp}. Change in Bag.">
-        <i style="background:${t.colour}"></i>${t.name} · ${S.hcp}${S.comp ? '<b class="compchip">Comp</b>' : ''}
-      </button>
+      <div class="topright"><button class="langbtn" data-act="lang" lang="${L('zh', 'en')}" aria-label="${L('切换到中文', 'Switch to English')}">${L('中文', 'EN')}</button>
+      <button class="teechip" data-act="tab" data-v="bag" aria-label="${L(`Playing from the ${t.name} tees, handicap ${S.hcp}. Change in Bag.`, `从${tn(t)}出发，差点 ${S.hcp}。可在“球包”中更改。`)}">
+        <i style="background:${t.colour}"></i><span>${tn(t)} · ${S.hcp}</span>${S.comp ? `<b class="compchip">${L('Comp', '比赛')}</b>` : ''}
+      </button></div>
     </header>`;
   }
 
@@ -267,12 +295,12 @@
     let meta;
     if (s.rec) {
       const plays = Math.round(s.need);
-      meta = `${s.dist} yd${plays !== s.dist ? ` · plays ${plays}` : ''}`;
-    } else meta = `${s.dist} yd · leaves ${s.left}`;
+      meta = L(`${s.dist} yd${plays !== s.dist ? ` · plays ${plays}` : ''}`, `${s.dist} 码${plays !== s.dist ? ` · 相当于 ${plays}` : ''}`);
+    } else meta = L(`${s.dist} yd · leaves ${s.left}`, `${s.dist} 码 · 剩 ${s.left}`);
     const a = aim(s.dist);
     return `<li>
       <span class="n">${n}</span>
-      <div><small>${s.label}</small><strong>${club ? esc(club.name) : '—'}</strong>
+      <div><small>${s.label}</small><strong>${club ? esc(cn(club)) : '—'}</strong>
         <em>${[how, a].filter(Boolean).join(' · ')}</em></div>
       <span class="yd">${meta}</span>
     </li>`;
@@ -280,17 +308,20 @@
 
   function planCard(i) {
     const p = plan(i);
-    if (!p) return `<section class="card"><h2>Game plan</h2><p class="muted">Add some clubs in Bag to get a plan.</p></section>`;
+    if (!p) return `<section class="card"><h2>${L('Game plan', '打法计划')}</h2><p class="muted">${L('Add some clubs in Bag to get a plan.', '请先在“球包”里添加球杆，才能生成计划。')}</p></section>`;
     const Y = yards(i);
     const bar = p.steps.map((s, k) => `<span style="flex:${Math.max(s.dist, Y * 0.08)}" class="${k === p.steps.length - 1 ? 'last' : ''}"><b>${esc((s.rec ? s.rec.club : s.club).short)}</b></span>`).join('');
     const sh = shotsOn(i), target = par(i) + sh, reg = p.on + 2;
     let goal;
-    if (reg <= par(i)) goal = `On in ${p.on} and two putts is a ${scoreName(i, reg).toLowerCase()}${sh ? `, net ${scoreName(i, reg - sh).toLowerCase()}` : ''}.`;
-    else if (reg <= target) goal = `On in ${p.on} and two putts makes ${reg}, which is a net ${scoreName(i, reg - sh).toLowerCase()} with your ${sh === 1 ? 'shot' : sh + ' shots'}.`;
-    else goal = `This plays as a ${p.on}-shot hole for you. Two putts makes ${reg}; keep the big number off the card.`;
-    const extra = p.twoShot ? `<p class="callout">In range in two. The safer play is a lay-up to ${p.leave} yd for a full ${esc(p.wedge.name)}.</p>` : '';
+    if (reg <= par(i)) goal = L(`On in ${p.on} and two putts is a ${scoreName(i, reg).toLowerCase()}${sh ? `, net ${scoreName(i, reg - sh).toLowerCase()}` : ''}.`,
+      `${p.on} 杆上果岭加两推是${scoreName(i, reg)}${sh ? `，净杆${scoreName(i, reg - sh)}` : ''}。`);
+    else if (reg <= target) goal = L(`On in ${p.on} and two putts makes ${reg}, which is a net ${scoreName(i, reg - sh).toLowerCase()} with your ${sh === 1 ? 'shot' : sh + ' shots'}.`,
+      `${p.on} 杆上果岭加两推共 ${reg} 杆，算上你的 ${sh} 杆让杆，净杆是${scoreName(i, reg - sh)}。`);
+    else goal = L(`This plays as a ${p.on}-shot hole for you. Two putts makes ${reg}; keep the big number off the card.`,
+      `对你来说，这个洞要 ${p.on} 杆上果岭。加两推共 ${reg} 杆；别让大数字上记分卡。`);
+    const extra = p.twoShot ? `<p class="callout">${L(`In range in two. The safer play is a lay-up to ${p.leave} yd for a full ${esc(p.wedge.name)}.`, `两杆可以攻上果岭。更稳妥的打法是过渡到 ${p.leave} 码，留一支全挥${esc(cn(p.wedge))}。`)}</p>` : '';
     return `<section class="card plan">
-      <h2>Game plan</h2>
+      <h2>${L('Game plan', '打法计划')}</h2>
       <div class="bar" aria-hidden="true"><i class="teepeg"></i>${bar}<i class="pin"></i></div>
       <ol>${p.steps.map((s, k) => stepRow(s, k + 1)).join('')}</ol>
       ${extra}<p class="goal">${goal}</p>
@@ -300,83 +331,86 @@
   function shotResult() {
     if (S.comp) {
       const d = toPin(shot.dist);
-      return `<div class="rec comp"><div><small>${pin().name} flag · ${pin().where} pin</small><strong>${d} yd</strong><span>${pinOff() ? `${Math.abs(pinOff())} yd ${pinOff() > 0 ? 'past' : 'short of'} the middle` : 'the middle of the green'}</span></div></div>`;
+      return `<div class="rec comp"><div><small>${L(`${pin().name} flag · ${pin().where} pin`, `${pin().zh} · ${pin().wzh}旗位`)}</small><strong>${d} ${L('yd', '码')}</strong><span>${pinOff() ? L(`${Math.abs(pinOff())} yd ${pinOff() > 0 ? 'past' : 'short of'} the middle`, `比果岭中心${pinOff() > 0 ? '远' : '近'} ${Math.abs(pinOff())} 码`) : L('the middle of the green', '果岭中心')}</span></div></div>`;
     }
     const d = toPin(shot.dist), need = playsLike(d, shot.lie, shot.slope);
     const r = recommend(need, shot.lie);
-    if (!r) return `<p class="muted">Add some clubs in Bag to get a recommendation.</p>`;
+    if (!r) return `<p class="muted">${L('Add some clubs in Bag to get a recommendation.', '请先在“球包”里添加球杆，才能给出建议。')}</p>`;
     const lg = ledger(d, shot.lie, shot.slope), plays = lg.plays, diff = plays - d, a = aim(d);
     return `<div class="rec">
-      <div><small>${r.how}</small><strong>${esc(r.club.name)}</strong><span>stock ${r.club.yd} yd</span></div>
-      <div class="plays"><small>Plays like</small><strong>${plays}</strong><span>${diff ? (diff > 0 ? '+' : '−') + Math.abs(diff) + ' yd today' : 'true yardage'}</span></div>
+      <div><small>${r.how}</small><strong>${esc(cn(r.club))}</strong><span>${L(`stock ${r.club.yd} yd`, `标准 ${r.club.yd} 码`)}</span></div>
+      <div class="plays"><small>${L('Plays like', '等效距离')}</small><strong>${plays}</strong><span>${diff ? L((diff > 0 ? '+' : '−') + Math.abs(diff) + ' yd today', '今天 ' + (diff > 0 ? '+' : '−') + Math.abs(diff) + ' 码') : L('true yardage', '实际码数')}</span></div>
     </div>
-    <ul class="why" aria-label="How today changes this shot from your stock numbers">
-      <li><span><i style="background:${pin().colour}"></i>${pin().name} flag, ${pin().where} pin${pinOff() ? ` (${pinOff() > 0 ? '+' : '−'}${Math.abs(pinOff())})` : ''}</span><b>${d}</b></li>
+    <ul class="why" aria-label="${L('How today changes this shot from your stock numbers', '今天的条件对这一杆标准距离的影响')}">
+      <li><span><i style="background:${pin().colour}"></i>${L(`${pin().name} flag, ${pin().where} pin`, `${pin().zh}，${pin().wzh}旗位`)}${pinOff() ? ` (${pinOff() > 0 ? '+' : '−'}${Math.abs(pinOff())})` : ''}</span><b>${d}</b></li>
       ${lg.rows.map(x => `<li class="${x.yd > 0 ? 'up' : 'down'}"><span>${x.label}</span><b>${x.yd > 0 ? '+' : '−'}${Math.abs(x.yd)}</b></li>`).join('')}
-      ${lg.rows.length ? '' : `<li class="flat"><span>Stock conditions: nothing to add or take off</span></li>`}
+      ${lg.rows.length ? '' : `<li class="flat"><span>${L('Stock conditions: nothing to add or take off', '标准条件：无需加减')}</span></li>`}
     </ul>
-    ${a ? `<p class="aim">${a} for the crosswind</p>` : ''}
+    ${a ? `<p class="aim">${L(`${a} for the crosswind`, `${a}，修正侧风`)}</p>` : ''}
     ${r.detail ? `<p class="detail">${esc(r.detail)}</p>` : ''}
-    ${GROUND_TIP[S.ground] && shot.lie !== 'tee' ? `<p class="detail">${GROUND_TIP[S.ground]}</p>` : ''}`;
+    ${groundTip() && shot.lie !== 'tee' ? `<p class="detail">${groundTip()}</p>` : ''}`;
   }
 
   const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
-  const compass = d => COMPASS[Math.round(d / 45) % 8];
+  const COMPASS_ZH = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'];
+  const compass = d => L(COMPASS, COMPASS_ZH)[Math.round(d / 45) % 8];
   const wxAge = () => S.wx && S.wx.at ? Math.round((Date.now() - S.wx.at) / 60000) : null;
   function condCard() {
     const w = windParts(), x = S.wx, live = S.wxMode === 'live', age = wxAge();
     let dir = '';
-    if (S.wind && w.auto) dir = `<p class="muted auto">${compass(S.windFrom)} wind: ${windWords()} on this hole (worked out from ${w.src === 'gps' ? 'your GPS position' : 'the hole map'}). <button class="link" data-act="windhand">Set it by hand</button></p>`;
-    else if (S.wind) dir = `<div class="row"><label>Direction</label>${seg('windDir', S.windDir, [['into', 'Into'], ['down', 'Behind'], ['l2r', 'L → R', 'Left to right'], ['r2l', 'R → L', 'Right to left']])}</div>`;
+    if (S.wind && w.auto) dir = `<p class="muted auto">${L(`${compass(S.windFrom)} wind: ${windWords()} on this hole (worked out from ${w.src === 'gps' ? 'your GPS position' : 'the hole map'}).`, `${compass(S.windFrom)}风：本洞为${windWords()}（根据${w.src === 'gps' ? '你的 GPS 位置' : '球洞地图'}推算）。`)} <button class="link" data-act="windhand">${L('Set it by hand', '手动设置')}</button></p>`;
+    else if (S.wind) dir = `<div class="row"><label>${L('Direction', '风向')}</label>${seg('windDir', S.windDir, [['into', L('Into', '逆风')], ['down', L('Behind', '顺风')], ['l2r', L('L → R', '左→右'), L('Left to right', '从左向右')], ['r2l', L('R → L', '右→左'), L('Right to left', '从右向左')]])}</div>`;
     const af = airFactor(), clubs = bag();
-    const today = clubs.some(c => Math.round(c.yd / af) !== c.yd) ? `<h3>Your clubs on this hole today</h3>
+    const today = clubs.some(c => Math.round(c.yd / af) !== c.yd) ? `<h3>${L('Your clubs on this hole today', '本洞今天各杆距离')}</h3>
       <ul class="today">${clubs.map(c => { const t = Math.round(c.yd / af); return `<li><span>${esc(c.short)}</span><b>${t}</b><s>${c.yd}</s></li>`; }).join('')}</ul>
-      <p class="muted auto">Carry in today’s air, with your stock number struck through. Slope and lie come on top.</p>` : '';
+      <p class="muted auto">${L('Carry in today’s air, with your stock number struck through. Slope and lie come on top.', '今天空气条件下的落点距离，划线数字是你的标准距离。坡度和球位另计。')}</p>` : '';
     return `<section class="card cond">
-      <h2>Conditions</h2>
-      <div class="row"><label>Weather</label>${seg('wxmode', S.wxMode, [['live', 'Live'], ['hand', 'By hand']])}</div>
+      <h2>${L('Conditions', '场地条件')}</h2>
+      <div class="row"><label>${L('Weather', '天气')}</label>${seg('wxmode', S.wxMode, [['live', L('Live', '实时')], ['hand', L('By hand', '手动')]])}</div>
       ${wxErr ? `<p class="callout" role="alert">${wxErr}</p>` : ''}
-      ${x ? `<p class="wx">${x.temp}°C · ${x.wind} mph from the ${compass(x.from)}${x.gust > x.wind + 4 ? `, gusting ${x.gust}` : ''} · ${x.rain3} mm of rain in 3 days
-        <span>${wxBusy ? 'Updating…' : `Moor Park at ${x.time}${age != null && age >= 60 ? `, ${Math.round(age / 60)} h old` : ''}`}${wxBusy ? '' : ` · <button class="link" data-act="weather">Refresh</button>`}</span></p>`
-        : `<p class="muted auto">${wxBusy ? 'Fetching the weather at Moor Park…' : live ? 'No live weather yet.' : 'Set today’s conditions below.'}${!wxBusy && live ? ` <button class="link" data-act="weather">Try again</button>` : ''}</p>`}
-      <div class="row"><label id="lw">Wind</label>
-        <div class="stepper" role="group" aria-labelledby="lw"><button data-act="wind" data-v="-2" aria-label="Less wind">−</button><output>${S.wind ? S.wind + ' mph' : 'Calm'}</output><button data-act="wind" data-v="2" aria-label="More wind">+</button></div></div>
+      ${x ? `<p class="wx">${L(`${x.temp}°C · ${x.wind} mph from the ${compass(x.from)}${x.gust > x.wind + 4 ? `, gusting ${x.gust}` : ''} · ${x.rain3} mm of rain in 3 days`, `${x.temp}°C · ${compass(x.from)}风 ${x.wind} mph${x.gust > x.wind + 4 ? `，阵风 ${x.gust}` : ''} · 近三天降雨 ${x.rain3} 毫米`)}
+        <span>${wxBusy ? L('Updating…', '更新中…') : L(`Moor Park at ${x.time}${age != null && age >= 60 ? `, ${Math.round(age / 60)} h old` : ''}`, `Moor Park ${x.time}${age != null && age >= 60 ? `，${Math.round(age / 60)} 小时前` : ''}`)}${wxBusy ? '' : ` · <button class="link" data-act="weather">${L('Refresh', '刷新')}</button>`}</span></p>`
+        : `<p class="muted auto">${wxBusy ? L('Fetching the weather at Moor Park…', '正在获取 Moor Park 的天气…') : live ? L('No live weather yet.', '暂无实时天气。') : L('Set today’s conditions below.', '请在下方设置今天的条件。')}${!wxBusy && live ? ` <button class="link" data-act="weather">${L('Try again', '重试')}</button>` : ''}</p>`}
+      <div class="row"><label id="lw">${L('Wind', '风速')}</label>
+        <div class="stepper" role="group" aria-labelledby="lw"><button data-act="wind" data-v="-2" aria-label="${L('Less wind', '减小风速')}">−</button><output>${S.wind ? S.wind + ' mph' : L('Calm', '无风')}</output><button data-act="wind" data-v="2" aria-label="${L('More wind', '增大风速')}">+</button></div></div>
       ${dir}
-      <div class="row"><label id="lt">Temperature</label>
-        <div class="stepper" role="group" aria-labelledby="lt"><button data-act="temp" data-v="-1" aria-label="Colder">−</button><output>${S.temp}°C</output><button data-act="temp" data-v="1" aria-label="Warmer">+</button></div></div>
-      <div class="row"><label>Rain</label>${seg('rain', S.rain, [['false', 'Dry'], ['true', 'Raining']])}</div>
-      <div class="row stack"><label>Ground</label>${seg('ground', S.ground, [['muddy', 'Muddy'], ['soft', 'Soft'], ['normal', 'Normal'], ['firm', 'Firm'], ['tight', 'Tight']])}</div>
+      <div class="row"><label id="lt">${L('Temperature', '气温')}</label>
+        <div class="stepper" role="group" aria-labelledby="lt"><button data-act="temp" data-v="-1" aria-label="${L('Colder', '更冷')}">−</button><output>${S.temp}°C</output><button data-act="temp" data-v="1" aria-label="${L('Warmer', '更暖')}">+</button></div></div>
+      <div class="row"><label>${L('Rain', '降雨')}</label>${seg('rain', S.rain, [['false', L('Dry', '无雨')], ['true', L('Raining', '下雨')]])}</div>
+      <div class="row stack"><label>${L('Ground', '地面')}</label>${seg('ground', S.ground, [['muddy', L('Muddy', '泥泞')], ['soft', L('Soft', '松软')], ['normal', L('Normal', '正常')], ['firm', L('Firm', '偏硬')], ['tight', L('Tight', '干硬')]])}</div>
       <p class="muted auto">${condSummary()}</p>
       ${today}
     </section>`;
   }
   const pctWords = f => { const n = Math.round((f - 1) * 100); return n ? `${Math.abs(n)}% ${n > 0 ? 'longer' : 'shorter'}` : ''; };
   function condSummary() {
-    const roll = GROUND[S.ground] * (S.rain ? 0.5 : 1), p = pctWords(airFactor());
-    return `Against a calm, dry ${STOCK_TEMP}°C day, shots on this hole play ${p || 'the same'} through the air. Run after landing: ${roll === 0 ? 'none' : roll < 0.7 ? 'very little' : roll <= 1 ? 'normal' : roll < 2 ? 'more than usual' : 'a lot'}.`;
+    const roll = GROUND[S.ground] * (S.rain ? 0.5 : 1), p = pctWords(airFactor()), n = Math.round((airFactor() - 1) * 100);
+    const k = roll === 0 ? 0 : roll < 0.7 ? 1 : roll <= 1 ? 2 : roll < 2 ? 3 : 4;
+    return L(`Against a calm, dry ${STOCK_TEMP}°C day, shots on this hole play ${p || 'the same'} through the air. Run after landing: ${['none', 'very little', 'normal', 'more than usual', 'a lot'][k]}.`,
+      `与无风、干燥、${STOCK_TEMP}°C 的标准日相比，本洞空中距离${n > 0 ? `要多打约 ${n}%` : n < 0 ? `可少打约 ${-n}%` : '不变'}。落地滚动：${['没有', '很少', '正常', '偏多', '很多'][k]}。`);
   }
   function gpsBox() {
     const insecure = !window.isSecureContext || !navigator.geolocation;
-    if (!gps.on) return `<div class="gps"><button class="btn ghost wide" data-act="gps">Use GPS for live yardage</button>
-      ${gps.err ? `<p class="callout" role="alert">${gps.err}</p>` : insecure ? `<p class="muted">GPS only works when the site is opened over https.</p>` : ''}</div>`;
+    if (!gps.on) return `<div class="gps"><button class="btn ghost wide" data-act="gps">${L('Use GPS for live yardage', '开启 GPS 实时码数')}</button>
+      ${gps.err ? `<p class="callout" role="alert">${gps.err}</p>` : insecure ? `<p class="muted">${L('GPS only works when the site is opened over https.', 'GPS 只有在通过 https 打开网站时才能使用。')}</p>` : ''}</div>`;
     const d = toGreen(), g = green();
     const from = gps.mark && gps.pos ? yardsBetween(gps.mark, gps.pos) : null;
     let main;
-    if (!gps.pos) main = `<p class="muted">Finding your position… this is quicker out in the open.</p>`;
-    else if (d != null && d > 900) main = `<p class="muted">You are ${d > 3000 ? (d / 1760).toFixed(1) + ' miles' : d + ' yd'} from hole ${S.hole + 1}’s green. Live yardage starts when you are on the hole.</p>`;
+    if (!gps.pos) main = `<p class="muted">${L('Finding your position… this is quicker out in the open.', '正在定位…在空旷处会更快。')}</p>`;
+    else if (d != null && d > 900) main = `<p class="muted">${L(`You are ${d > 3000 ? (d / 1760).toFixed(1) + ' miles' : d + ' yd'} from hole ${S.hole + 1}’s green. Live yardage starts when you are on the hole.`, `你距第 ${S.hole + 1} 洞果岭 ${d > 3000 ? (d / 1760).toFixed(1) + ' 英里' : d + ' 码'}。到了这个洞才会显示实时码数。`)}</p>`;
     else if (d != null) {
       const m = !S.greens[S.hole] && mapped();
-      main = `<div class="live"><small>Middle of green · live</small><strong>${d}</strong><span>yd${gps.acc ? ` · GPS ±${Math.round(gps.acc * YD)} yd` : ''}</span>
-        ${m ? `<p class="fcb"><span>Front <b>${yardsBetween(gps.pos, m.f)}</b></span><span>Back <b>${yardsBetween(gps.pos, m.b)}</b></span><span>Green is ${m.depth} yd deep</span></p>` : ''}</div>`;
+      main = `<div class="live"><small>${L('Middle of green · live', '果岭中心 · 实时')}</small><strong>${d}</strong><span>${L('yd', '码')}${gps.acc ? ` · GPS ±${Math.round(gps.acc * YD)} ${L('yd', '码')}` : ''}</span>
+        ${m ? `<p class="fcb"><span>${L('Front', '前沿')} <b>${yardsBetween(gps.pos, m.f)}</b></span><span>${L('Back', '后沿')} <b>${yardsBetween(gps.pos, m.b)}</b></span><span>${L(`Green is ${m.depth} yd deep`, `果岭纵深 ${m.depth} 码`)}</span></p>` : ''}</div>`;
     }
-    else main = `<p class="muted">Hole ${S.hole + 1}’s green has not been marked yet. Stand in the middle of the green once and mark it; after that you get live yardage on this hole.</p>`;
+    else main = `<p class="muted">${L(`Hole ${S.hole + 1}’s green has not been marked yet. Stand in the middle of the green once and mark it; after that you get live yardage on this hole.`, `第 ${S.hole + 1} 洞的果岭还没有标记。站到果岭中心标记一次，之后这个洞就有实时码数。`)}</p>`;
     return `<div class="gps on">${main}
       <div class="gpsbtns">
-        ${gps.pos && !mapped() ? `<button class="mini" data-act="markgreen">${g ? 'Re-mark green here' : 'Mark green here'}</button>` : ''}
-        ${gps.pos ? `<button class="mini" data-act="markball">${gps.mark ? 'Clear shot measure' : 'Measure a shot'}</button>` : ''}
-        <button class="mini" data-act="gps">Turn GPS off</button>
+        ${gps.pos && !mapped() ? `<button class="mini" data-act="markgreen">${g ? L('Re-mark green here', '在此重新标记果岭') : L('Mark green here', '在此标记果岭')}</button>` : ''}
+        ${gps.pos ? `<button class="mini" data-act="markball">${gps.mark ? L('Clear shot measure', '清除击球测距') : L('Measure a shot', '测量击球距离')}</button>` : ''}
+        <button class="mini" data-act="gps">${L('Turn GPS off', '关闭 GPS')}</button>
       </div>
-      ${from != null ? `<p class="aim">${from} yd from where you hit</p>` : ''}</div>`;
+      ${from != null ? `<p class="aim">${L(`${from} yd from where you hit`, `距击球点 ${from} 码`)}</p>` : ''}</div>`;
   }
 
   /* ---------- hole map ---------- */
@@ -461,20 +495,20 @@
   }
   function mapReadout(g) {
     const o = mapOrigin(g), t = target(g), d1 = yd(o.pt, t), d2 = yd(t, g.green);
-    const from = o.gps ? 'from you' : 'from the tee';
+    const from = o.gps ? L('from you', '距你') : L('from the tee', '距发球台');
     let club = '';
     if (d2 <= 12) {
       const r = recommend(playsLike(toPin(d1), o.gps ? 'fairway' : 'tee', HOLES[S.hole].slope || 0), o.gps ? 'fairway' : 'tee');
-      if (r) club = `<strong>${esc(r.club.name)}</strong> to the green · ${r.how.toLowerCase()}`;
+      if (r) club = L(`<strong>${esc(r.club.name)}</strong> to the green · ${r.how.toLowerCase()}`, `<strong>${esc(cn(r.club))}</strong> 攻果岭 · ${r.how}`);
     } else {
       const c = clubTo(d1, !o.gps);
-      if (c) club = c.short ? `Out of reach: your ${esc(c.club.name)} goes about ${c.reach} yd`
-        : c.partial ? `<strong>${esc(c.club.name)}</strong>, eased off (a full one goes ${c.reach} yd)`
-        : `<strong>${esc(c.club.name)}</strong> · goes about ${c.reach} yd`;
+      if (c) club = c.short ? L(`Out of reach: your ${esc(c.club.name)} goes about ${c.reach} yd`, `够不到：你的${esc(cn(c.club))}大约打 ${c.reach} 码`)
+        : c.partial ? L(`<strong>${esc(c.club.name)}</strong>, eased off (a full one goes ${c.reach} yd)`, `<strong>${esc(cn(c.club))}</strong>，收着打（全挥约 ${c.reach} 码）`)
+        : L(`<strong>${esc(c.club.name)}</strong> · goes about ${c.reach} yd`, `<strong>${esc(cn(c.club))}</strong> · 大约 ${c.reach} 码`);
     }
-    return `<p class="nums"><span><b>${d1}</b> yd ${from}</span><span><b>${d2}</b> yd left to the middle</span></p>
+    return `<p class="nums">${L(`<span><b>${d1}</b> yd ${from}</span><span><b>${d2}</b> yd left to the middle</span>`, `<span>${from} <b>${d1}</b> 码</span><span>到果岭中心还剩 <b>${d2}</b> 码</span>`)}</p>
       ${S.comp ? '' : `<p class="mapclub">${club}</p>`}
-      ${d2 > 12 && d2 <= 300 ? `<button class="mini" data-act="usemap" data-v="${d2}">Use ${d2} yd in the shot calculator</button>` : ''}`;
+      ${d2 > 12 && d2 <= 300 ? `<button class="mini" data-act="usemap" data-v="${d2}">${L(`Use ${d2} yd in the shot calculator`, `把 ${d2} 码用于击球计算`)}</button>` : ''}`;
   }
   function overlay(g) {
     const o = mapOrigin(g), t = target(g), l = landings(g);
@@ -494,8 +528,8 @@
     const shapes = order.map(t => g.hm.f.filter(f => f.t === t).map(poly).join('')).join('');
     const [x, y, w, h] = g.box, tc = tee().colour;
     return `<section class="card mapcard">
-      <h2>Hole map <span class="count">drag the target</span></h2>
-      <svg id="holemap" viewBox="${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}" role="img" aria-label="Map of hole ${S.hole + 1} with a draggable target">
+      <h2>${L('Hole map', '球洞地图')} <span class="count">${L('drag the target', '拖动目标')}</span></h2>
+      <svg id="holemap" viewBox="${x.toFixed(1)} ${y.toFixed(1)} ${w.toFixed(1)} ${h.toFixed(1)}" role="img" aria-label="${L(`Map of hole ${S.hole + 1} with a draggable target`, `第 ${S.hole + 1} 洞地图，目标可拖动`)}">
         <rect class="m-bg" x="${x}" y="${y}" width="${w}" height="${h}"/>
         ${shapes}
         <rect class="teemark" x="${(g.tee[0] - 5).toFixed(1)}" y="${(g.tee[1] - 2.5).toFixed(1)}" width="10" height="5" rx="1.5" fill="${tc}"/>
@@ -503,7 +537,7 @@
         <g id="overlay">${overlay(g)}</g>
       </svg>
       <div id="mapread" aria-live="polite">${mapReadout(g)}</div>
-      <p class="muted">Drag the ring, or tap the map, to measure to any spot. ${tgt.moved ? `<button class="link inline" data-act="resetmap">${S.comp ? 'Reset' : 'Back to the plan'}</button>` : S.comp ? '' : 'Numbered dots are where the game plan lands each shot.'}</p>
+      <p class="muted">${L('Drag the ring, or tap the map, to measure to any spot.', '拖动圆环或点击地图，可测量到任意位置的距离。')} ${tgt.moved ? `<button class="link inline" data-act="resetmap">${S.comp ? L('Reset', '重置') : L('Back to the plan', '回到计划')}</button>` : S.comp ? '' : L('Numbered dots are where the game plan lands each shot.', '带数字的圆点是计划中每一杆的落点。')}</p>
     </section>`;
   }
   /* yardage-book numbers: how far to reach and to carry each bunker and water
@@ -534,18 +568,19 @@
     }
     return out.sort((a, b) => a.reach - b.reach).slice(0, 12);
   }
+  const HZ_ZH = { Water: '水障碍', 'Greenside bunker': '果岭边沙坑', Bunker: '沙坑', centre: '中间', right: '右', left: '左' };
   function bookCard() {
     const g = geo();
     if (!g) return '';
     const o = mapOrigin(g), hz = hazards(g, o), m = mapped();
     const gd = p => yd(o.pt, g.toXY(p));
     return `<section class="card book">
-      <h2>Yardage book <span class="count">${o.gps ? 'from where you are' : 'from the ' + tee().name + ' tee'}</span></h2>
-      ${m ? `<p class="fmb"><span>Front <b>${gd(m.f)}</b></span><span>Middle <b>${gd(m.c)}</b></span><span>Back <b>${gd(m.b)}</b></span></p>` : ''}
-      ${hz.length ? `<table><thead><tr><th>Hazard</th><th>Side</th><th>Reach</th><th>Carry</th></tr></thead><tbody>
-        ${hz.map(h => `<tr><th>${h.what}</th><td>${h.side}</td><td>${h.reach}</td><td>${h.carry}</td></tr>`).join('')}</tbody></table>
-        <p class="muted">Reach is the front edge, carry is the yardage that clears it. Straight-line yards${o.gps ? '' : ', so turn on GPS to get them from your ball'}.</p>`
-        : `<p class="muted">No bunkers or water mapped between you and the green.</p>`}
+      <h2>${L('Yardage book', '码数本')} <span class="count">${o.gps ? L('from where you are', '从你的位置') : L('from the ' + tee().name + ' tee', '从' + tn(tee()) + '发球台')}</span></h2>
+      ${m ? `<p class="fmb"><span>${L('Front', '前沿')} <b>${gd(m.f)}</b></span><span>${L('Middle', '中心')} <b>${gd(m.c)}</b></span><span>${L('Back', '后沿')} <b>${gd(m.b)}</b></span></p>` : ''}
+      ${hz.length ? `<table><thead><tr><th>${L('Hazard', '障碍')}</th><th>${L('Side', '方位')}</th><th>${L('Reach', '到达')}</th><th>${L('Carry', '飞越')}</th></tr></thead><tbody>
+        ${hz.map(h => `<tr><th>${L(h.what, HZ_ZH[h.what])}</th><td>${L(h.side, HZ_ZH[h.side])}</td><td>${h.reach}</td><td>${h.carry}</td></tr>`).join('')}</tbody></table>
+        <p class="muted">${L(`Reach is the front edge, carry is the yardage that clears it. Straight-line yards${o.gps ? '' : ', so turn on GPS to get them from your ball'}.`, `“到达”是障碍前沿，“飞越”是完全越过所需的码数。均为直线距离${o.gps ? '' : '，开启 GPS 可从你的球位计算'}。`)}</p>`
+        : `<p class="muted">${L('No bunkers or water mapped between you and the green.', '你和果岭之间没有已标注的沙坑或水障碍。')}</p>`}
     </section>`;
   }
   function svgPoint(e) {
@@ -580,10 +615,10 @@
 
   function caddyView() {
     const i = S.hole, h = HOLES[i], sh = shotsOn(i), sc = S.scores[i];
-    const strip = ALL.map(k => `<button data-act="hole" data-v="${k}" class="${S.scores[k] ? 'done' : ''}" aria-current="${k === i}" aria-label="Hole ${k + 1}">${k + 1}</button>`).join('');
+    const strip = ALL.map(k => `<button data-act="hole" data-v="${k}" class="${S.scores[k] ? 'done' : ''}" aria-current="${k === i}" aria-label="${L(`Hole ${k + 1}`, `第 ${k + 1} 洞`)}">${k + 1}</button>`).join('');
     const welcome = S.welcomed ? '' : `<section class="welcome">
-        <p><strong>Welcome.</strong> Advice is based on a ${S.hcp} handicap from the ${tee().name} tees. Set your own handicap, tees and club distances for personal numbers.</p>
-        <div><button class="btn" data-act="setup">Set up my bag</button><button class="link" data-act="dismiss">Not now</button></div>
+        <p>${L(`<strong>Welcome.</strong> Advice is based on a ${S.hcp} handicap from the ${tee().name} tees. Set your own handicap, tees and club distances for personal numbers.`, `<strong>欢迎。</strong>目前的建议按差点 ${S.hcp}、${tn(tee())}计算。设置你自己的差点、发球台和各杆距离，可获得个人化的数字。`)}</p>
+        <div><button class="btn" data-act="setup">${L('Set up my bag', '设置我的球包')}</button><button class="link" data-act="dismiss">${L('Not now', '暂不')}</button></div>
       </section>`;
     /* front / middle / back: live from GPS when on the hole, otherwise from the tee */
     const m = mapped(), live = toGreen() != null && toGreen() <= 900 && m && !S.greens[i];
@@ -593,60 +628,60 @@
     const planDigest = p ? p.steps.map(s => (s.rec ? s.rec.club : s.club).short).join(' → ') : '';
     const hz = g ? hazards(g, mapOrigin(g)).length : 0;
     const net = Math.round((airFactor() - 1) * 100);
-    const condDigest = `${S.wind ? S.wind + ' mph' : 'Calm'} · ${S.temp}°C${S.rain ? ' · rain' : ''} · ${S.ground}${net ? ` · <b class="${net > 0 ? 'up' : 'down'}">${net > 0 ? '+' : '−'}${Math.abs(net)}%</b>` : ''}`;
-    const compNote = S.comp ? `<section class="compnote"><p><strong>Competition mode.</strong> Distances only: no club advice, plays-like numbers, wind or slope.</p><button class="link" data-act="tab" data-v="bag">Change</button></section>` : '';
+    const condDigest = `${S.wind ? S.wind + ' mph' : L('Calm', '无风')} · ${S.temp}°C${S.rain ? L(' · rain', ' · 雨') : ''} · ${L(S.ground, GROUND_ZH[S.ground])}${net ? ` · <b class="${net > 0 ? 'up' : 'down'}">${net > 0 ? '+' : '−'}${Math.abs(net)}%</b>` : ''}`;
+    const compNote = S.comp ? `<section class="compnote"><p>${L('<strong>Competition mode.</strong> Distances only: no club advice, plays-like numbers, wind or slope.', '<strong>比赛模式。</strong>只显示距离：不提供选杆建议、等效距离、风或坡度。')}</p><button class="link" data-act="tab" data-v="bag">${L('Change', '更改')}</button></section>` : '';
     return `${welcome}${compNote}
-    <nav class="strip" aria-label="Holes">${strip}</nav>
+    <nav class="strip" aria-label="${L('Holes', '球洞')}">${strip}</nav>
     <section class="hero">
-      <button class="arrow" data-act="prev" aria-label="Previous hole" ${i === 0 ? 'disabled' : ''}>‹</button>
+      <button class="arrow" data-act="prev" aria-label="${L('Previous hole', '上一洞')}" ${i === 0 ? 'disabled' : ''}>‹</button>
       <div>
-        <small>Hole</small><h1>${i + 1}</h1>
-        <p>Par ${par(i)} <span>·</span> ${yards(i)} yd <span>·</span> SI ${si(i)}${sh ? ` <span>·</span> ${sh} ${sh === 1 ? 'shot' : 'shots'}` : ''}</p>
-        <div class="fmbh" aria-label="Yards to the green ${live ? 'from you' : 'from the tee'}">
-          <span><small>Front</small><b>${fmb[0]}</b></span><span class="mid"><small>Middle</small><b>${fmb[1]}</b></span><span><small>Back</small><b>${fmb[2]}</b></span>
+        <small>${L('Hole', '球洞')}</small><h1>${i + 1}</h1>
+        <p>${L(`Par ${par(i)} <span>·</span> ${yards(i)} yd <span>·</span> SI ${si(i)}${sh ? ` <span>·</span> ${sh} ${sh === 1 ? 'shot' : 'shots'}` : ''}`, `标准杆 ${par(i)} <span>·</span> ${yards(i)} 码 <span>·</span> 难度 ${si(i)}${sh ? ` <span>·</span> 让 ${sh} 杆` : ''}`)}</p>
+        <div class="fmbh" aria-label="${L(`Yards to the green ${live ? 'from you' : 'from the tee'}`, `${live ? '从你的位置' : '从发球台'}到果岭的码数`)}">
+          <span><small>${L('Front', '前沿')}</small><b>${fmb[0]}</b></span><span class="mid"><small>${L('Middle', '中心')}</small><b>${fmb[1]}</b></span><span><small>${L('Back', '后沿')}</small><b>${fmb[2]}</b></span>
         </div>
-        <p class="src">${live ? 'Live from your position' : 'From the ' + tee().name + ' tee'}</p>
+        <p class="src">${live ? L('Live from your position', '实时：从你的位置') : L('From the ' + tee().name + ' tee', '从' + tn(tee()) + '发球台')}</p>
       </div>
-      <button class="arrow" data-act="next" aria-label="Next hole" ${i === 17 ? 'disabled' : ''}>›</button>
+      <button class="arrow" data-act="next" aria-label="${L('Next hole', '下一洞')}" ${i === 17 ? 'disabled' : ''}>›</button>
     </section>
 
     <section class="card flag">
-      <div class="seg tees" role="group" aria-label="Flag on this green">${Object.entries(PINS).map(([k, pn]) =>
-        `<button data-act="pin" data-v="${k}" aria-pressed="${pin() === pn}"><i style="background:${pn.colour}"></i>${pn.name} · ${pn.where}</button>`).join('')}</div>
+      <div class="seg tees" role="group" aria-label="${L('Flag on this green', '本洞旗位')}">${Object.entries(PINS).map(([k, pn]) =>
+        `<button data-act="pin" data-v="${k}" aria-pressed="${pin() === pn}"><i style="background:${pn.colour}"></i>${L(`${pn.name} · ${pn.where}`, `${pn.zh} · ${pn.wzh}`)}</button>`).join('')}</div>
     </section>
 
     <section class="card shot">
-      <h2>Your shot</h2>
+      <h2>${L('Your shot', '这一杆')}</h2>
       <div id="gpsbox">${gpsBox()}</div>
       <div class="dist">
-        <button data-act="dist" data-v="-10" aria-label="10 yards less">−10</button><button data-act="dist" data-v="-1" aria-label="1 yard less">−1</button>
-        <output id="distout"><strong>${shot.dist}</strong> yd to middle of green</output>
-        <button data-act="dist" data-v="1" aria-label="1 yard more">+1</button><button data-act="dist" data-v="10" aria-label="10 yards more">+10</button>
+        <button data-act="dist" data-v="-10" aria-label="${L('10 yards less', '减 10 码')}">−10</button><button data-act="dist" data-v="-1" aria-label="${L('1 yard less', '减 1 码')}">−1</button>
+        <output id="distout">${distText()}</output>
+        <button data-act="dist" data-v="1" aria-label="${L('1 yard more', '加 1 码')}">+1</button><button data-act="dist" data-v="10" aria-label="${L('10 yards more', '加 10 码')}">+10</button>
       </div>
       <div id="shotresult" aria-live="polite">${shotResult()}</div>
-      <input id="distrange" type="range" min="5" max="300" value="${shot.dist}" aria-label="Distance to the middle of the green in yards">
-      ${S.comp ? '' : `<div class="row"><label>Lie</label>${seg('lie', shot.lie, [['tee', 'Tee'], ['fairway', 'Fairway'], ['rough', 'Rough'], ['deep', 'Deep'], ['bunker', 'Sand']])}</div>
-      <div class="row"><label>Slope</label>${seg('slope', shot.slope, [[-2, '↓↓', 'Steeply downhill'], [-1, '↓', 'Downhill'], [0, 'Level'], [1, '↑', 'Uphill'], [2, '↑↑', 'Steeply uphill']])}</div>`}
+      <input id="distrange" type="range" min="5" max="300" value="${shot.dist}" aria-label="${L('Distance to the middle of the green in yards', '到果岭中心的距离（码）')}">
+      ${S.comp ? '' : `<div class="row"><label>${L('Lie', '球位')}</label>${seg('lie', shot.lie, [['tee', L('Tee', '球座')], ['fairway', L('Fairway', '球道')], ['rough', L('Rough', '长草')], ['deep', L('Deep', '深草')], ['bunker', L('Sand', '沙坑')]])}</div>
+      <div class="row"><label>${L('Slope', '坡度')}</label>${seg('slope', shot.slope, [[-2, '↓↓', L('Steeply downhill', '大下坡')], [-1, '↓', L('Downhill', '下坡')], [0, L('Level', '平')], [1, '↑', L('Uphill', '上坡')], [2, '↑↑', L('Steeply uphill', '大上坡')]])}</div>`}
     </section>
     ${S.comp ? '' : fold(condCard(), 'cond', condDigest)}
 
     <section class="card score">
-      <div class="stepper big" role="group" aria-label="Strokes on hole ${i + 1}">
-        <button data-act="score" data-v="-1" aria-label="One fewer stroke" ${sc ? '' : 'disabled'}>−</button>
-        <output>${sc ? `<strong>${sc}</strong><span>${scoreName(i, sc)}${sh ? ` · net ${sc - sh}` : ''} · ${points(i)} pt${points(i) === 1 ? '' : 's'}</span>` : `<strong>–</strong><span>Your score · tap +</span>`}</output>
-        <button data-act="score" data-v="1" aria-label="One more stroke">+</button>
+      <div class="stepper big" role="group" aria-label="${L(`Strokes on hole ${i + 1}`, `第 ${i + 1} 洞杆数`)}">
+        <button data-act="score" data-v="-1" aria-label="${L('One fewer stroke', '减一杆')}" ${sc ? '' : 'disabled'}>−</button>
+        <output>${sc ? `<strong>${sc}</strong><span>${L(`${scoreName(i, sc)}${sh ? ` · net ${sc - sh}` : ''} · ${points(i)} pt${points(i) === 1 ? '' : 's'}`, `${scoreName(i, sc)}${sh ? ` · 净杆 ${sc - sh}` : ''} · ${points(i)} 分`)}</span>` : `<strong>–</strong><span>${L('Your score · tap +', '你的成绩 · 点 +')}</span>`}</output>
+        <button data-act="score" data-v="1" aria-label="${L('One more stroke', '加一杆')}">+</button>
       </div>
-      <button class="btn wide" data-act="${i === 17 ? 'tab' : 'next'}" data-v="card">${i === 17 ? 'View scorecard' : `Hole ${i + 2} →`}</button>
+      <button class="btn wide" data-act="${i === 17 ? 'tab' : 'next'}" data-v="card">${i === 17 ? L('View scorecard', '查看记分卡') : L(`Hole ${i + 2} →`, `第 ${i + 2} 洞 →`)}</button>
     </section>
 
     ${fold(mapCard(), 'map', '', true)}
     ${S.comp ? '' : fold(planCard(i), 'plan', planDigest)}
-    ${fold(bookCard(), 'book', hz ? hz + (hz === 1 ? ' hazard' : ' hazards') : '')}
+    ${fold(bookCard(), 'book', hz ? L(hz + (hz === 1 ? ' hazard' : ' hazards'), hz + ' 处障碍') : '')}
     ${fold(`<section class="card notes">
-      <h2>Caddy’s notes</h2>
-      <dl><dt>${par(i) === 3 ? 'The hole' : 'Off the tee'}</dt><dd>${h.tee}</dd>
-      <dt>${par(i) === 3 ? 'The green' : 'Into the green'}</dt><dd>${h.approach}</dd></dl>
-      ${h.note ? `<p class="callout">${h.note}</p>` : ''}
+      <h2>${L('Caddy’s notes', '球童笔记')}</h2>
+      <dl><dt>${par(i) === 3 ? L('The hole', '本洞') : L('Off the tee', '开球')}</dt><dd>${holeText(i).tee}</dd>
+      <dt>${par(i) === 3 ? L('The green', '果岭') : L('Into the green', '攻果岭')}</dt><dd>${holeText(i).approach}</dd></dl>
+      ${h.note ? `<p class="callout">${holeText(i).note || h.note}</p>` : ''}
     </section>`, 'notes', '')}
 `;
   }
@@ -664,71 +699,74 @@
     const row = i => {
       const sc = S.scores[i], d = sc ? sc - par(i) : 0;
       const cls = !sc ? '' : d <= -2 ? 'eagle' : d === -1 ? 'birdie' : d === 1 ? 'bogey' : d >= 2 ? 'double' : '';
-      return `<tr data-act="hole" data-v="${i}" tabindex="0" role="button" aria-label="Go to hole ${i + 1}">
+      return `<tr data-act="hole" data-v="${i}" tabindex="0" role="button" aria-label="${L(`Go to hole ${i + 1}`, `前往第 ${i + 1} 洞`)}">
         <th>${i + 1}</th><td>${yards(i)}</td><td>${par(i)}</td><td>${si(i)}</td>
         <td>${'•'.repeat(shotsOn(i))}</td><td class="sc"><span class="${cls}">${sc || ''}</span></td>
         <td>${sc ? sc - shotsOn(i) : ''}</td><td>${sc ? points(i) : ''}</td></tr>`;
     };
     const sum = (label, r) => { const t = totals(r); return `<tr class="sum"><th>${label}</th><td>${t.yards}</td><td>${t.cardPar}</td><td></td><td>${t.shots}</td><td>${t.gross || ''}</td><td>${t.played ? t.net : ''}</td><td>${t.played ? t.pts : ''}</td></tr>`; };
     const t = totals(ALL);
-    const head = `<tr><th>Hole</th><th>Yds</th><th>Par</th><th>SI</th><th>Shots</th><th>Score</th><th>Net</th><th>Pts</th></tr>`;
+    const head = `<tr>${L(['Hole', 'Yds', 'Par', 'SI', 'Shots', 'Score', 'Net', 'Pts'], ['洞', '码', '标准', '难度', '让杆', '成绩', '净杆', '积分']).map(x => `<th>${x}</th>`).join('')}</tr>`;
     return `<section class="summary">
-      <div><small>Gross</small><strong>${t.played ? t.gross : '–'}</strong><span>${t.played ? rel(t.gross - t.par) : ''}</span></div>
-      <div><small>Net</small><strong>${t.played ? t.net : '–'}</strong><span>${t.played ? rel(t.net - t.par) : ''}</span></div>
-      <div><small>Stableford</small><strong>${t.played ? t.pts : '–'}</strong><span>${t.played ? 'points' : ''}</span></div>
+      <div><small>${L('Gross', '总杆')}</small><strong>${t.played ? t.gross : '–'}</strong><span>${t.played ? rel(t.gross - t.par) : ''}</span></div>
+      <div><small>${L('Net', '净杆')}</small><strong>${t.played ? t.net : '–'}</strong><span>${t.played ? rel(t.net - t.par) : ''}</span></div>
+      <div><small>${L('Stableford', '定分制')}</small><strong>${t.played ? t.pts : '–'}</strong><span>${t.played ? L('points', '分') : ''}</span></div>
     </section>
-    <p class="muted centre">${t.played ? `${t.played} of 18 holes played` : 'No scores yet. Enter them hole by hole on the Caddy tab.'} · ${tee().name} tees · handicap ${S.hcp}</p>
+    <p class="muted centre">${t.played ? L(`${t.played} of 18 holes played`, `已打 ${t.played}/18 洞`) : L('No scores yet. Enter them hole by hole on the Caddy tab.', '还没有成绩。请在“球童”页逐洞输入。')} · ${L(`${tee().name} tees · handicap ${S.hcp}`, `${tn(tee())} · 差点 ${S.hcp}`)}</p>
     <section class="card tablewrap"><table>
       <thead>${head}</thead>
-      <tbody>${ALL.slice(0, 9).map(row).join('')}${sum('Out', ALL.slice(0, 9))}
-      ${ALL.slice(9).map(row).join('')}${sum('In', ALL.slice(9))}${sum('Total', ALL)}</tbody>
+      <tbody>${ALL.slice(0, 9).map(row).join('')}${sum(L('Out', '前九'), ALL.slice(0, 9))}
+      ${ALL.slice(9).map(row).join('')}${sum(L('In', '后九'), ALL.slice(9))}${sum(L('Total', '总计'), ALL)}</tbody>
     </table></section>
-    <button class="btn ghost wide" data-act="newround" ${t.played ? '' : 'disabled'}>Start a new round</button>`;
+    <button class="btn ghost wide" data-act="newround" ${t.played ? '' : 'disabled'}>${L('Start a new round', '开始新一轮')}</button>`;
   }
 
   function bagView() {
     const groups = ['Driver', 'Woods', 'Hybrids', 'Irons', 'Wedges'];
     const full = S.bag.length >= MAX_CLUBS;
-    const list = groups.map(g => `<h3>${g}</h3><ul class="clubs">${CLUBS.filter(c => c.group === g).map(c => {
+    const list = groups.map(g => `<h3>${L(g, GROUP_ZH[g])}</h3><ul class="clubs">${CLUBS.filter(c => c.group === g).map(c => {
       const on = S.bag.includes(c.id);
       return `<li class="${on ? 'on' : ''}">
-        <label><input type="checkbox" data-club="${c.id}" ${on ? 'checked' : ''} ${!on && full ? 'disabled' : ''}><span>${c.name}</span></label>
-        <input type="number" inputmode="numeric" min="10" max="400" data-carry="${c.id}" value="${S.carry[c.id] || ''}" placeholder="${estCarry(c)}" aria-label="${c.name} carry in yards" ${on ? '' : 'disabled'}>
+        <label><input type="checkbox" data-club="${c.id}" ${on ? 'checked' : ''} ${!on && full ? 'disabled' : ''}><span>${cn(c)}</span></label>
+        <input type="number" inputmode="numeric" min="10" max="400" data-carry="${c.id}" value="${S.carry[c.id] || ''}" placeholder="${estCarry(c)}" aria-label="${L(`${c.name} carry in yards`, `${cn(c)}落点距离（码）`)}" ${on ? '' : 'disabled'}>
       </li>`;
     }).join('')}</ul>`).join('');
     return `<section class="card form">
-      <h2>Your golfer</h2>
-      <div class="row"><label for="hcp">Playing handicap</label>
-        <div class="stepper" role="group"><button data-act="hcp" data-v="-1" aria-label="Lower handicap">−</button><input id="hcp" type="number" inputmode="numeric" min="0" max="54" value="${S.hcp}"><button data-act="hcp" data-v="1" aria-label="Higher handicap">+</button></div></div>
-      <div class="row"><label>Tees</label><div class="seg tees" role="group">${TEES.map(t =>
-        `<button data-act="tee" data-v="${t.id}" aria-pressed="${t.id === S.tee}"><i style="background:${t.colour}"></i>${t.name}</button>`).join('')}</div></div>
-      <p class="muted">${tee().name} tees: ${totals(ALL).yards} yards, par ${totals(ALL).cardPar}. Shots are given by stroke index${tee().card ? ' on the Red card' : ''}.</p>
-      <div class="row"><label>Competition mode</label>${seg('comp', S.comp, [['false', 'Off'], ['true', 'On']])}</div>
-      <p class="muted">${S.comp ? 'On: the caddy shows distances only. Club advice, the game plan, plays-like numbers, wind, slope and conditions are hidden.' : 'Turn on for medals and other competitions. It hides everything except distances.'} The Rules of Golf (Rule 4.3) allow distance information but not a device that recommends a club or works out wind and slope. A competition can also ban distance devices altogether, so check the local rules.</p>
+      <h2>${L('Your golfer', '球手信息')}</h2>
+      <div class="row"><label>Language · 语言</label>${seg('lang', S.lang, [['en', 'English'], ['zh', '中文']])}</div>
+      <div class="row"><label for="hcp">${L('Playing handicap', '打球差点')}</label>
+        <div class="stepper" role="group"><button data-act="hcp" data-v="-1" aria-label="${L('Lower handicap', '降低差点')}">−</button><input id="hcp" type="number" inputmode="numeric" min="0" max="54" value="${S.hcp}"><button data-act="hcp" data-v="1" aria-label="${L('Higher handicap', '提高差点')}">+</button></div></div>
+      <div class="row"><label>${L('Tees', '发球台')}</label><div class="seg tees" role="group">${TEES.map(t =>
+        `<button data-act="tee" data-v="${t.id}" aria-pressed="${t.id === S.tee}"><i style="background:${t.colour}"></i>${tn(t)}</button>`).join('')}</div></div>
+      <p class="muted">${L(`${tee().name} tees: ${totals(ALL).yards} yards, par ${totals(ALL).cardPar}. Shots are given by stroke index${tee().card ? ' on the Red card' : ''}.`, `${tn(tee())}：${totals(ALL).yards} 码，标准杆 ${totals(ALL).cardPar}。让杆按${tee().card ? '红T记分卡的' : ''}难度指数分配。`)}</p>
+      <div class="row"><label>${L('Competition mode', '比赛模式')}</label>${seg('comp', S.comp, [['false', L('Off', '关')], ['true', L('On', '开')]])}</div>
+      <p class="muted">${S.comp ? L('On: the caddy shows distances only. Club advice, the game plan, plays-like numbers, wind, slope and conditions are hidden.', '已开启：只显示距离。选杆建议、打法计划、等效距离、风、坡度和场地条件都会隐藏。') : L('Turn on for medals and other competitions. It hides everything except distances.', '比杆赛等正式比赛时请开启，只保留距离信息。')} ${L('The Rules of Golf (Rule 4.3) allow distance information but not a device that recommends a club or works out wind and slope. A competition can also ban distance devices altogether, so check the local rules.', '《高尔夫球规则》规则 4.3 允许获取距离信息，但不允许用设备推荐球杆或计算风和坡度的影响。比赛也可能完全禁止测距设备，请查看当地规则。')}</p>
     </section>
     <section class="card form">
-      <h2>Your bag <span class="count">${S.bag.length + 1} / 14</span></h2>
-      <p class="muted">Tick the clubs you carry and enter your stock carry in yards: a normal full swing on a calm, dry day around ${STOCK_TEMP}°C. The caddy adjusts from there for wind, temperature, rain, ground, slope and lie. Blank uses an estimate for your handicap. The putter is always in the bag.</p>
+      <h2>${L('Your bag', '你的球包')} <span class="count">${S.bag.length + 1} / 14</span></h2>
+      <p class="muted">${L(`Tick the clubs you carry and enter your stock carry in yards: a normal full swing on a calm, dry day around ${STOCK_TEMP}°C. The caddy adjusts from there for wind, temperature, rain, ground, slope and lie. Blank uses an estimate for your handicap. The putter is always in the bag.`, `勾选你携带的球杆，并输入各杆的标准落点距离（码）：无风、干燥、约 ${STOCK_TEMP}°C 时正常全挥的距离。球童会在此基础上按风、气温、降雨、地面、坡度和球位调整。留空则按你的差点估算。推杆始终在包里。`)}</p>
       ${list}
-      <button class="btn ghost wide" data-act="resetbag">Reset to the standard set</button>
+      <button class="btn ghost wide" data-act="resetbag">${L('Reset to the standard set', '恢复标准配置')}</button>
     </section>
     <section class="savebar">
-      ${storageOk ? `<p id="savenote" class="muted centre">${savedAt ? 'Saved on this device ✓' : 'Changes save on this device as you make them.'}</p>`
-        : `<p class="callout" role="alert">This browser is not letting the site store anything (private browsing or blocked site data), so your handicap and distances will be lost when you close the page.</p>`}
-      <button class="btn wide" data-act="savebag">Save and go to the caddy</button>
+      ${storageOk ? `<p id="savenote" class="muted centre">${savedAt ? L('Saved on this device ✓', '已保存在本设备 ✓') : L('Changes save on this device as you make them.', '更改会自动保存在本设备。')}</p>`
+        : `<p class="callout" role="alert">${L('This browser is not letting the site store anything (private browsing or blocked site data), so your handicap and distances will be lost when you close the page.', '此浏览器不允许网站保存数据（无痕模式或已禁用站点数据），关闭页面后你的差点和距离会丢失。')}</p>`}
+      <button class="btn wide" data-act="savebag">${L('Save and go to the caddy', '保存并返回球童')}</button>
     </section>`;
   }
 
   function render(keepScroll) {
     const y = window.scrollY;
     const views = { caddy: caddyView, card: cardView, bag: bagView };
-    const tabs = [['caddy', 'Caddy', '<path d="M6 21V4l11 4.5L6 13"/><path d="M3 21h10"/>'],
-      ['card', 'Scorecard', '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>'],
-      ['bag', 'Bag', '<path d="M8 8h8l1 13H7z"/><path d="M10 8V3M14 8V4"/>']];
+    const tabs = [['caddy', L('Caddy', '球童'), '<path d="M6 21V4l11 4.5L6 13"/><path d="M3 21h10"/>'],
+      ['card', L('Scorecard', '记分卡'), '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/>'],
+      ['bag', L('Bag', '球包'), '<path d="M8 8h8l1 13H7z"/><path d="M10 8V3M14 8V4"/>']];
     $('#app').innerHTML = `${header()}<main class="${S.tab}">${views[S.tab]()}</main>
-      <p class="foot">Unofficial guide. Yardages from the club scorecard; distances are rules of thumb, so check the card and markers on the day. Maps and green positions © OpenStreetMap contributors.</p>
-      <nav class="tabs" aria-label="Sections">${tabs.map(([v, label, icon]) =>
+      <p class="foot">${L('Unofficial guide. Yardages from the club scorecard; distances are rules of thumb, so check the card and markers on the day. Maps and green positions © OpenStreetMap contributors.', '非官方指南。码数来自球会记分卡；距离调整为经验估算，请以当天的记分卡和场地标记为准。地图和果岭位置 © OpenStreetMap 贡献者。')}</p>
+      <nav class="tabs" aria-label="${L('Sections', '栏目')}">${tabs.map(([v, label, icon]) =>
         `<button data-act="tab" data-v="${v}" aria-current="${S.tab === v ? 'page' : 'false'}"><svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>${label}</button>`).join('')}</nav>`;
+    document.documentElement.lang = L('en-GB', 'zh-Hans');
+    document.title = L('Moor Park · High Course · Virtual Caddy', 'Moor Park · High 球场 · 虚拟球童');
     window.scrollTo(0, keepScroll ? y : 0);
     save();
   }
@@ -753,9 +791,10 @@
     const p = plan(S.hole), last = p && p.steps[p.steps.length - 1];
     if (last) shot.dist = Math.max(5, Math.min(300, last.centre));
   }
+  const distText = () => L(`<strong>${shot.dist}</strong> yd to middle of green`, `<strong>${shot.dist}</strong> 码 · 到果岭中心`);
   function setDist(v) {
     shot.dist = Math.max(5, Math.min(300, Math.round(v))); shot.touched = true;
-    $('#distout').innerHTML = `<strong>${shot.dist}</strong> yd to middle of green`;
+    $('#distout').innerHTML = distText();
     $('#distrange').value = shot.dist;
     $('#shotresult').innerHTML = shotResult();
   }
@@ -780,8 +819,8 @@
       /* a ground setting made by hand in the last 12 hours beats the rainfall guess */
       if (Date.now() - (S.groundBy || 0) > 12 * 3600e3) S.ground = rain3 >= 20 ? 'muddy' : rain3 >= 8 ? 'soft' : rain3 < 1 && S.temp >= 16 ? 'firm' : 'normal';
     } catch {
-      wxErr = S.wx ? 'Could not update the weather, so these are the last numbers. Check your signal or set them by hand.'
-        : 'Could not fetch the weather. Check your signal, or set the conditions by hand.';
+      wxErr = S.wx ? L('Could not update the weather, so these are the last numbers. Check your signal or set them by hand.', '无法更新天气，以下是上一次的数据。请检查信号，或手动设置。')
+        : L('Could not fetch the weather. Check your signal, or set the conditions by hand.', '无法获取天气。请检查信号，或手动设置条件。');
     }
     wxBusy = false; syncShot();
     if (!quiet || (S.tab === 'caddy' && calm())) render(true); else save();
@@ -807,13 +846,13 @@
     lastDraw = Date.now(); render(true);
   }
   function startGps() {
-    if (!navigator.geolocation || !window.isSecureContext) { gps.err = 'GPS is not available here. Open the site over https on your phone.'; return render(true); }
+    if (!navigator.geolocation || !window.isSecureContext) { gps.err = L('GPS is not available here. Open the site over https on your phone.', '这里无法使用 GPS。请在手机上通过 https 打开网站。'); return render(true); }
     gps.on = true; gps.err = '';
     gps.watch = navigator.geolocation.watchPosition(p => {
       gps.pos = [p.coords.latitude, p.coords.longitude]; gps.acc = p.coords.accuracy; onFix(false);
     }, e => {
       /* a dropped fix is normal on the course: keep watching unless permission was refused */
-      if (e.code === 1) stopGps('Location permission was refused. Allow it for this site in your browser settings.');
+      if (e.code === 1) stopGps(L('Location permission was refused. Allow it for this site in your browser settings.', '定位权限被拒绝。请在浏览器设置中允许本网站使用定位。'));
     }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
     render(true);
   }
@@ -828,6 +867,7 @@
   const actions = {
     tab: v => { if (v !== S.tab) history.pushState({ tab: v }, ''); S.tab = v; render(false); },
     hole: v => goHole(+v),
+    lang: v => { commitFields(); S.lang = v === 'en' || v === 'zh' ? v : (S.lang === 'zh' ? 'en' : 'zh'); wxErr = ''; render(true); },
     prev: () => goHole(S.hole - 1),
     next: () => goHole(S.hole + 1),
     setup: () => { S.welcomed = true; history.pushState({ tab: 'bag' }, ''); S.tab = 'bag'; render(false); },
@@ -855,12 +895,12 @@
     },
     hcp: v => { S.hcp = Math.max(0, Math.min(54, S.hcp + +v)); S.welcomed = true; render(true); },
     tee: v => { S.tee = v; S.welcomed = true; render(true); },
-    comp: v => { commitFields(); S.comp = v === 'true'; tgt.moved = false; if (toGreen() == null || toGreen() > 900) { shot.touched = false; shot.dist = startDist(); } render(true); toast(S.comp ? 'Competition mode on: distances only' : 'Competition mode off'); },
-    resetbag: () => { if (confirm('Reset your clubs and distances to the standard set?')) { S.bag = [...DEFAULT_BAG]; S.carry = {}; render(true); } },
-    savebag: () => { commitFields(); S.welcomed = true; save(); goHole(S.hole); toast(storageOk ? 'Saved: handicap ' + S.hcp + ', ' + (S.bag.length + 1) + ' clubs' : 'Could not save on this device'); },
-    usemap: v => { shot.dist = Math.max(5, Math.min(300, +v)); shot.touched = true; shot.lie = 'fairway'; render(true); toast('Shot calculator set to ' + shot.dist + ' yd'); },
+    comp: v => { commitFields(); S.comp = v === 'true'; tgt.moved = false; if (toGreen() == null || toGreen() > 900) { shot.touched = false; shot.dist = startDist(); } render(true); toast(S.comp ? L('Competition mode on: distances only', '比赛模式已开启：只显示距离') : L('Competition mode off', '比赛模式已关闭')); },
+    resetbag: () => { if (confirm(L('Reset your clubs and distances to the standard set?', '把球杆和距离恢复为标准配置？'))) { S.bag = [...DEFAULT_BAG]; S.carry = {}; render(true); } },
+    savebag: () => { commitFields(); S.welcomed = true; save(); goHole(S.hole); toast(storageOk ? L('Saved: handicap ' + S.hcp + ', ' + (S.bag.length + 1) + ' clubs', '已保存：差点 ' + S.hcp + '，' + (S.bag.length + 1) + ' 支球杆') : L('Could not save on this device', '无法保存在本设备')); },
+    usemap: v => { shot.dist = Math.max(5, Math.min(300, +v)); shot.touched = true; shot.lie = 'fairway'; render(true); toast(L('Shot calculator set to ' + shot.dist + ' yd', '击球计算已设为 ' + shot.dist + ' 码')); },
     resetmap: () => { tgt.moved = false; render(true); },
-    newround: () => { if (confirm('Clear all scores and start a new round?')) { S.scores = {}; S.pins = {}; S.hole = 0; goHole(0); } },
+    newround: () => { if (confirm(L('Clear all scores and start a new round?', '清除所有成绩并开始新一轮？'))) { S.scores = {}; S.pins = {}; S.hole = 0; goHole(0); } },
   };
   document.addEventListener('click', e => {
     const el = e.target.closest('[data-act]');
@@ -876,13 +916,13 @@
       if (t.value === '') return false;
       S.hcp = Math.max(0, Math.min(54, Math.round(+t.value) || 0));
       document.querySelectorAll('[data-carry]').forEach(el => { el.placeholder = estCarry(CLUBS.find(c => c.id === el.dataset.carry)); });
-      const chip = $('.teechip'); if (chip) chip.lastChild.textContent = `${tee().name} · ${S.hcp}`;
+      const chip = $('.teechip span'); if (chip) chip.textContent = `${tn(tee())} · ${S.hcp}`;
     } else if (t.dataset.carry) {
       const n = Math.round(+t.value);
       if (n >= 10 && n <= 400) S.carry[t.dataset.carry] = n; else delete S.carry[t.dataset.carry];
     } else return false;
     S.welcomed = true; save(); savedAt = Date.now();
-    const note = $('#savenote'); if (note) note.textContent = 'Saved on this device ✓';
+    const note = $('#savenote'); if (note) note.textContent = L('Saved on this device ✓', '已保存在本设备 ✓');
     return true;
   }
   const commitFields = () => document.querySelectorAll('#hcp, [data-carry]').forEach(readField);

@@ -10,8 +10,8 @@
   --line: #e2dccb;
   --brass: #a9803d;
   --brass-soft: #f1e6cf;
-  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Songti SC", "Noto Serif CJK SC", "Noto Serif SC", serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", "Noto Sans SC", sans-serif;
 }
 * { box-sizing: border-box; }
 html { background: var(--green-900); -webkit-text-size-adjust: 100%; }
@@ -265,6 +265,12 @@ tbody tr:last-child td, tbody tr:last-child th { border-bottom: 0; }
 .today span { display: block; font-size: .72rem; color: var(--muted); }
 .today b { font: 600 1.05rem var(--serif); margin-right: 4px; }
 .today s { font-size: .76rem; color: var(--muted); }
+
+.topright { display: flex; align-items: center; gap: 8px; flex: none; }
+.langbtn { flex: none; min-width: 40px; padding: 7px 10px; border-radius: 99px; background: none; border: 1px solid #ffffff2e; color: #ecd6a2; font-size: .82rem; font-weight: 600; }
+/* Chinese text: no capitals to space out, and it needs a little more leading */
+:lang(zh) body, html:lang(zh) { line-height: 1.6; }
+html:lang(zh) .brand span, html:lang(zh) .card h3, html:lang(zh) .rec small, html:lang(zh) small { letter-spacing: .04em; }
 
 /* ---------- fold-away cards ---------- */
 details.card > summary { display: flex; align-items: center; gap: 10px; cursor: pointer; list-style: none; min-height: 28px; }
