@@ -8,7 +8,7 @@
     tab: 'caddy', hole: 0, tee: 'yellow', hcp: 18, name: '',
     bag: [...DEFAULT_BAG], carry: {}, scores: {},
     wind: 0, windDir: 'into', windFrom: null, ground: 'normal', temp: 15, rain: false,
-    wx: null, greens: {}, pins: {}, open: {}, welcomed: false,
+    wx: null, greens: {}, pins: {}, open: {}, comp: false, welcomed: false,
   });
   let S = defaults();
   try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* first visit */ }
@@ -231,7 +231,7 @@
         <div><strong>Moor Park</strong><span>High Course · Virtual Caddy</span></div>
       </div>
       <button class="teechip" data-act="tab" data-v="bag" aria-label="Playing from the ${t.name} tees, handicap ${S.hcp}. Change in Bag.">
-        <i style="background:${t.colour}"></i>${t.name} · ${S.hcp}
+        <i style="background:${t.colour}"></i>${t.name} · ${S.hcp}${S.comp ? '<b class="compchip">Comp</b>' : ''}
       </button>
     </header>`;
   }
@@ -273,6 +273,10 @@
   }
 
   function shotResult() {
+    if (S.comp) {
+      const d = toPin(shot.dist);
+      return `<div class="rec comp"><div><small>${pin().name} flag · ${pin().where} pin</small><strong>${d} yd</strong><span>${pinOff() ? `${Math.abs(pinOff())} yd ${pinOff() > 0 ? 'past' : 'short of'} the middle` : 'the middle of the green'}</span></div></div>`;
+    }
     const d = toPin(shot.dist), need = playsLike(d, shot.lie, shot.slope);
     const r = recommend(need, shot.lie);
     if (!r) return `<p class="muted">Add some clubs in Bag to get a recommendation.</p>`;
@@ -403,7 +407,11 @@
   function target(g) {
     const key = g.key;
     if (tgt.key !== key) tgt = { key, pt: null, moved: false };
-    if (!tgt.moved) { const l = landings(g); tgt.pt = l.length ? l[0].pt : g.green; }
+    if (!tgt.moved) {
+      /* in competition mode the ring must not start on a club-based landing spot */
+      const l = S.comp ? [] : landings(g);
+      tgt.pt = l.length ? l[0].pt : par(S.hole) === 3 ? g.green : along(g.play, yards(S.hole) / YD * 0.55);
+    }
     return tgt.pt;
   }
   /* the club whose usual distance best fits a shot of d yards to a spot on the hole */
@@ -429,14 +437,14 @@
         : `<strong>${esc(c.club.name)}</strong> · goes about ${c.reach} yd`;
     }
     return `<p class="nums"><span><b>${d1}</b> yd ${from}</span><span><b>${d2}</b> yd left to the middle</span></p>
-      <p class="mapclub">${club}</p>
+      ${S.comp ? '' : `<p class="mapclub">${club}</p>`}
       ${d2 > 12 && d2 <= 300 ? `<button class="mini" data-act="usemap" data-v="${d2}">Use ${d2} yd in the shot calculator</button>` : ''}`;
   }
   function overlay(g) {
     const o = mapOrigin(g), t = target(g), l = landings(g);
     const path = [g.tee, ...l.map(x => x.pt)].map(p => p.map(n => n.toFixed(1)).join(',')).join(' ');
-    return `<polyline class="planline" points="${path}"/>
-      ${l.slice(0, -1).map((x, k) => `<g class="land"><circle cx="${x.pt[0].toFixed(1)}" cy="${x.pt[1].toFixed(1)}" r="5.5"/><text x="${x.pt[0].toFixed(1)}" y="${(x.pt[1] + 2.6).toFixed(1)}">${k + 1}</text></g>`).join('')}
+    return `${S.comp ? '' : `<polyline class="planline" points="${path}"/>`}
+      ${(S.comp ? [] : l.slice(0, -1)).map((x, k) => `<g class="land"><circle cx="${x.pt[0].toFixed(1)}" cy="${x.pt[1].toFixed(1)}" r="5.5"/><text x="${x.pt[0].toFixed(1)}" y="${(x.pt[1] + 2.6).toFixed(1)}">${k + 1}</text></g>`).join('')}
       <line id="aim1" class="aimline" x1="${o.pt[0].toFixed(1)}" y1="${o.pt[1].toFixed(1)}" x2="${t[0].toFixed(1)}" y2="${t[1].toFixed(1)}"/>
       <line id="aim2" class="aimline rest" x1="${t[0].toFixed(1)}" y1="${t[1].toFixed(1)}" x2="${g.green[0].toFixed(1)}" y2="${g.green[1].toFixed(1)}"/>
       ${o.gps ? `<circle class="me" cx="${o.pt[0].toFixed(1)}" cy="${o.pt[1].toFixed(1)}" r="5"/>` : ''}
@@ -459,7 +467,7 @@
         <g id="overlay">${overlay(g)}</g>
       </svg>
       <div id="mapread" aria-live="polite">${mapReadout(g)}</div>
-      <p class="muted">Drag the ring, or tap the map, to measure to any spot. ${tgt.moved ? '<button class="link inline" data-act="resetmap">Back to the plan</button>' : 'Numbered dots are where the game plan lands each shot.'}</p>
+      <p class="muted">Drag the ring, or tap the map, to measure to any spot. ${tgt.moved ? `<button class="link inline" data-act="resetmap">${S.comp ? 'Reset' : 'Back to the plan'}</button>` : S.comp ? '' : 'Numbered dots are where the game plan lands each shot.'}</p>
     </section>`;
   }
   /* yardage-book numbers: how far to reach and to carry each bunker and water
@@ -549,7 +557,8 @@
     const planDigest = p ? p.steps.map(s => (s.rec ? s.rec.club : s.club).short).join(' → ') : '';
     const hz = g ? hazards(g, mapOrigin(g)).length : 0;
     const condDigest = `${S.wind ? S.wind + ' mph' : 'Calm'} · ${S.temp}°C · ${S.ground}${S.rain ? ' · rain' : ''}`;
-    return `${welcome}
+    const compNote = S.comp ? `<section class="compnote"><p><strong>Competition mode.</strong> Distances only: no club advice, plays-like numbers, wind or slope.</p><button class="link" data-act="tab" data-v="bag">Change</button></section>` : '';
+    return `${welcome}${compNote}
     <nav class="strip" aria-label="Holes">${strip}</nav>
     <section class="hero">
       <button class="arrow" data-act="prev" aria-label="Previous hole" ${i === 0 ? 'disabled' : ''}>‹</button>
@@ -579,8 +588,8 @@
       </div>
       <div id="shotresult" aria-live="polite">${shotResult()}</div>
       <input id="distrange" type="range" min="5" max="300" value="${shot.dist}" aria-label="Distance to the middle of the green in yards">
-      <div class="row"><label>Lie</label>${seg('lie', shot.lie, [['tee', 'Tee'], ['fairway', 'Fairway'], ['rough', 'Rough'], ['deep', 'Deep'], ['bunker', 'Sand']])}</div>
-      <div class="row"><label>Slope</label>${seg('slope', shot.slope, [[-2, '↓↓', 'Steeply downhill'], [-1, '↓', 'Downhill'], [0, 'Level'], [1, '↑', 'Uphill'], [2, '↑↑', 'Steeply uphill']])}</div>
+      ${S.comp ? '' : `<div class="row"><label>Lie</label>${seg('lie', shot.lie, [['tee', 'Tee'], ['fairway', 'Fairway'], ['rough', 'Rough'], ['deep', 'Deep'], ['bunker', 'Sand']])}</div>
+      <div class="row"><label>Slope</label>${seg('slope', shot.slope, [[-2, '↓↓', 'Steeply downhill'], [-1, '↓', 'Downhill'], [0, 'Level'], [1, '↑', 'Uphill'], [2, '↑↑', 'Steeply uphill']])}</div>`}
     </section>
 
     <section class="card score">
@@ -593,7 +602,7 @@
     </section>
 
     ${fold(mapCard(), 'map', '', true)}
-    ${fold(planCard(i), 'plan', planDigest)}
+    ${S.comp ? '' : fold(planCard(i), 'plan', planDigest)}
     ${fold(bookCard(), 'book', hz ? hz + (hz === 1 ? ' hazard' : ' hazards') : '')}
     ${fold(`<section class="card notes">
       <h2>Caddy’s notes</h2>
@@ -601,7 +610,7 @@
       <dt>${par(i) === 3 ? 'The green' : 'Into the green'}</dt><dd>${h.approach}</dd></dl>
       ${h.note ? `<p class="callout">${h.note}</p>` : ''}
     </section>`, 'notes', '')}
-    ${fold(condCard(), 'cond', condDigest)}`;
+    ${S.comp ? '' : fold(condCard(), 'cond', condDigest)}`;
   }
 
   /* turn a card into a fold-away section with a one-line digest in its heading */
@@ -656,6 +665,8 @@
       <div class="row"><label>Tees</label><div class="seg tees" role="group">${TEES.map(t =>
         `<button data-act="tee" data-v="${t.id}" aria-pressed="${t.id === S.tee}"><i style="background:${t.colour}"></i>${t.name}</button>`).join('')}</div></div>
       <p class="muted">${tee().name} tees: ${totals(ALL).yards} yards, par ${totals(ALL).cardPar}. Shots are given by stroke index${tee().card ? ' on the Red card' : ''}.</p>
+      <div class="row"><label>Competition mode</label>${seg('comp', S.comp, [['false', 'Off'], ['true', 'On']])}</div>
+      <p class="muted">${S.comp ? 'On: the caddy shows distances only. Club advice, the game plan, plays-like numbers, wind, slope and conditions are hidden.' : 'Turn on for medals and other competitions. It hides everything except distances.'} The Rules of Golf (Rule 4.3) allow distance information but not a device that recommends a club or works out wind and slope. A competition can also ban distance devices altogether, so check the local rules.</p>
     </section>
     <section class="card form">
       <h2>Your bag <span class="count">${S.bag.length + 1} / 14</span></h2>
@@ -684,17 +695,23 @@
     save();
   }
 
+  /* the distance the shot card opens on: the plan's approach, or in competition
+     mode a number that owes nothing to club choice */
+  function startDist() {
+    if (S.comp) return par(S.hole) === 3 ? Math.min(300, yards(S.hole)) : 150;
+    const p = plan(S.hole), last = p && p.steps[p.steps.length - 1];
+    return last ? Math.max(5, Math.min(300, last.centre)) : 150;
+  }
   function goHole(i) {
     S.hole = Math.max(0, Math.min(17, i)); S.tab = 'caddy';
-    const p = plan(S.hole), last = p && p.steps[p.steps.length - 1];
-    shot = { dist: last ? Math.max(5, Math.min(300, last.centre)) : 150, lie: par(S.hole) === 3 ? 'tee' : 'fairway', slope: HOLES[S.hole].slope || 0 };
+    shot = { dist: startDist(), lie: par(S.hole) === 3 ? 'tee' : 'fairway', slope: HOLES[S.hole].slope || 0 };
     const d = toGreen();
     if (d != null && d <= 900) { shot.dist = Math.max(5, Math.min(300, d)); shot.touched = true; }
     render(false);
   }
   /* keep the calculator on the plan's approach number until the player changes it */
   function syncShot() {
-    if (shot.touched) return;
+    if (shot.touched || S.comp) return;
     const p = plan(S.hole), last = p && p.steps[p.steps.length - 1];
     if (last) shot.dist = Math.max(5, Math.min(300, last.centre));
   }
@@ -786,6 +803,7 @@
     },
     hcp: v => { S.hcp = Math.max(0, Math.min(54, S.hcp + +v)); S.welcomed = true; render(true); },
     tee: v => { S.tee = v; S.welcomed = true; render(true); },
+    comp: v => { commitFields(); S.comp = v === 'true'; tgt.moved = false; if (toGreen() == null || toGreen() > 900) { shot.touched = false; shot.dist = startDist(); } render(true); toast(S.comp ? 'Competition mode on: distances only' : 'Competition mode off'); },
     resetbag: () => { if (confirm('Reset your clubs and distances to the standard set?')) { S.bag = [...DEFAULT_BAG]; S.carry = {}; render(true); } },
     savebag: () => { commitFields(); S.welcomed = true; save(); goHole(S.hole); toast(storageOk ? 'Saved: handicap ' + S.hcp + ', ' + (S.bag.length + 1) + ' clubs' : 'Could not save on this device'); },
     usemap: v => { shot.dist = Math.max(5, Math.min(300, +v)); shot.touched = true; shot.lie = 'fairway'; render(true); toast('Shot calculator set to ' + shot.dist + ' yd'); },

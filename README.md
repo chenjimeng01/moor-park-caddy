@@ -32,6 +32,10 @@ folds everything else away under one-line headings.
   tight). *Get live weather* fills these in from Open-Meteo for Moor Park and
   suggests the ground from the last three days of rain. With GPS on, the compass
   wind is worked out against your line to the green.
+- **Competition mode** – a switch in Bag that leaves distances only (GPS, flag,
+  map, yardage book) and hides club advice, the game plan, plays-like numbers and
+  conditions, in line with Rule 4.3 of the Rules of Golf. A competition's local
+  rules can still ban distance devices altogether.
 - **Scorecard** – enter strokes per hole and see gross, net and Stableford totals.
 - **Bag** – set your handicap and tees, choose up to 14 clubs and enter your own
   carry distances. Blank distances are estimated from your handicap.
