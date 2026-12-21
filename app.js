@@ -8,7 +8,7 @@
     tab: 'caddy', hole: 0, tee: 'yellow', hcp: 18, name: '',
     bag: [...DEFAULT_BAG], carry: {}, scores: {},
     wind: 0, windDir: 'into', windFrom: null, ground: 'normal', temp: 15, rain: false,
-    wx: null, greens: {}, pins: {}, welcomed: false,
+    wx: null, greens: {}, pins: {}, open: {}, welcomed: false,
   });
   let S = defaults();
   try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* first visit */ }
@@ -19,6 +19,7 @@
   S.temp = Number.isFinite(+S.temp) ? +S.temp : 15;
   S.greens = S.greens || {};
   S.pins = S.pins || {};
+  S.open = S.open || {};
   if (typeof GREENS !== 'undefined') S.greens = {};
 
   /* per-shot inputs, reset on each hole */
@@ -295,7 +296,8 @@
     else if (S.wind) dir = `<div class="row"><label>Direction</label>${seg('windDir', S.windDir, [['into', 'Into'], ['down', 'Behind'], ['l2r', 'L → R', 'Left to right'], ['r2l', 'R → L', 'Right to left']])}</div>
       ${S.windFrom != null ? `<p class="muted auto">Blowing from the ${compass(S.windFrom)}. Pick how that sits on this hole, or turn on GPS to have it worked out.</p>` : ''}`;
     return `<section class="card cond">
-      <h2>Conditions <button class="mini" data-act="weather" ${wxBusy ? 'disabled' : ''}>${wxBusy ? 'Fetching…' : 'Get live weather'}</button></h2>
+      <h2>Conditions</h2>
+      <button class="btn ghost wide wxbtn" data-act="weather" ${wxBusy ? 'disabled' : ''}>${wxBusy ? 'Fetching…' : 'Get live weather'}</button>
       ${wxErr ? `<p class="callout" role="alert">${wxErr}</p>` : ''}
       ${x ? `<p class="wx">${x.time} · ${x.temp}°C · ${x.wind} mph from the ${compass(x.from)}${x.gust > x.wind + 4 ? `, gusting ${x.gust}` : ''} · ${x.rain3} mm of rain in 3 days</p>` : ''}
       <div class="row"><label id="lw">Wind</label>
@@ -539,63 +541,76 @@
         <p><strong>Welcome.</strong> Advice is based on a ${S.hcp} handicap from the ${tee().name} tees. Set your own handicap, tees and club distances for personal numbers.</p>
         <div><button class="btn" data-act="setup">Set up my bag</button><button class="link" data-act="dismiss">Not now</button></div>
       </section>`;
+    /* front / middle / back: live from GPS when on the hole, otherwise from the tee */
+    const m = mapped(), live = toGreen() != null && toGreen() <= 900 && m && !S.greens[i];
+    const half = m ? Math.round(m.depth / 2) : 14;
+    const fmb = live ? [yardsBetween(gps.pos, m.f), toGreen(), yardsBetween(gps.pos, m.b)] : [yards(i) - half, yards(i), yards(i) + half];
+    const g = geo(), p = plan(i);
+    const planDigest = p ? p.steps.map(s => (s.rec ? s.rec.club : s.club).short).join(' → ') : '';
+    const hz = g ? hazards(g, mapOrigin(g)).length : 0;
+    const condDigest = `${S.wind ? S.wind + ' mph' : 'Calm'} · ${S.temp}°C · ${S.ground}${S.rain ? ' · rain' : ''}`;
     return `${welcome}
     <nav class="strip" aria-label="Holes">${strip}</nav>
-    <div class="cols"><div class="mapcol">
     <section class="hero">
       <button class="arrow" data-act="prev" aria-label="Previous hole" ${i === 0 ? 'disabled' : ''}>‹</button>
       <div>
         <small>Hole</small><h1>${i + 1}</h1>
-        <p>Par ${par(i)} <span>·</span> ${yards(i)} yd <span>·</span> SI ${si(i)}</p>
-        <p class="pill">${sh ? `You receive ${sh} ${sh === 1 ? 'shot' : 'shots'}` : 'No shots here'}${toGreen() != null && toGreen() <= 900 ? ` · ${toGreen()} yd to green` : ''}</p>
+        <p>Par ${par(i)} <span>·</span> ${yards(i)} yd <span>·</span> SI ${si(i)}${sh ? ` <span>·</span> ${sh} ${sh === 1 ? 'shot' : 'shots'}` : ''}</p>
+        <div class="fmbh" aria-label="Yards to the green ${live ? 'from you' : 'from the tee'}">
+          <span><small>Front</small><b>${fmb[0]}</b></span><span class="mid"><small>Middle</small><b>${fmb[1]}</b></span><span><small>Back</small><b>${fmb[2]}</b></span>
+        </div>
+        <p class="src">${live ? 'Live from your position' : 'From the ' + tee().name + ' tee'}</p>
       </div>
       <button class="arrow" data-act="next" aria-label="Next hole" ${i === 17 ? 'disabled' : ''}>›</button>
     </section>
-    ${mapCard()}
-    ${bookCard()}
-    </div><div class="datacol">
 
     <section class="card flag">
-      <div class="row stack"><label>Flag on this green</label><div class="seg tees" role="group">${Object.entries(PINS).map(([k, p]) =>
-        `<button data-act="pin" data-v="${k}" aria-pressed="${pin() === p}"><i style="background:${p.colour}"></i>${p.name} · ${p.where}</button>`).join('')}</div></div>
-      ${mapped() ? `<p class="muted auto">This green is ${mapped().depth} yd deep, so front and back pins play ${Math.round(mapped().depth / 3)} yd short or long of the middle.</p>` : ''}
+      <div class="seg tees" role="group" aria-label="Flag on this green">${Object.entries(PINS).map(([k, pn]) =>
+        `<button data-act="pin" data-v="${k}" aria-pressed="${pin() === pn}"><i style="background:${pn.colour}"></i>${pn.name} · ${pn.where}</button>`).join('')}</div>
     </section>
-
-    <section class="card notes">
-      <h2>Caddy’s notes</h2>
-      <dl><dt>${par(i) === 3 ? 'The hole' : 'Off the tee'}</dt><dd>${h.tee}</dd>
-      <dt>${par(i) === 3 ? 'The green' : 'Into the green'}</dt><dd>${h.approach}</dd></dl>
-      ${h.note ? `<p class="callout">${h.note}</p>` : ''}
-    </section>
-
-    ${condCard()}
-
-    ${planCard(i)}
 
     <section class="card shot">
-      <h2>Shot calculator</h2>
+      <h2>Your shot</h2>
       <div id="gpsbox">${gpsBox()}</div>
       <div class="dist">
         <button data-act="dist" data-v="-10" aria-label="10 yards less">−10</button><button data-act="dist" data-v="-1" aria-label="1 yard less">−1</button>
         <output id="distout"><strong>${shot.dist}</strong> yd to middle of green</output>
         <button data-act="dist" data-v="1" aria-label="1 yard more">+1</button><button data-act="dist" data-v="10" aria-label="10 yards more">+10</button>
       </div>
+      <div id="shotresult" aria-live="polite">${shotResult()}</div>
       <input id="distrange" type="range" min="5" max="300" value="${shot.dist}" aria-label="Distance to the middle of the green in yards">
       <div class="row"><label>Lie</label>${seg('lie', shot.lie, [['tee', 'Tee'], ['fairway', 'Fairway'], ['rough', 'Rough'], ['deep', 'Deep'], ['bunker', 'Sand']])}</div>
       <div class="row"><label>Slope</label>${seg('slope', shot.slope, [[-2, '↓↓', 'Steeply downhill'], [-1, '↓', 'Downhill'], [0, 'Level'], [1, '↑', 'Uphill'], [2, '↑↑', 'Steeply uphill']])}</div>
-      <div id="shotresult" aria-live="polite">${shotResult()}</div>
     </section>
 
     <section class="card score">
-      <h2>Your score</h2>
       <div class="stepper big" role="group" aria-label="Strokes on hole ${i + 1}">
         <button data-act="score" data-v="-1" aria-label="One fewer stroke" ${sc ? '' : 'disabled'}>−</button>
-        <output>${sc ? `<strong>${sc}</strong><span>${scoreName(i, sc)}${sh ? ` · net ${sc - sh}` : ''} · ${points(i)} pt${points(i) === 1 ? '' : 's'}</span>` : `<strong>–</strong><span>Tap + to enter</span>`}</output>
+        <output>${sc ? `<strong>${sc}</strong><span>${scoreName(i, sc)}${sh ? ` · net ${sc - sh}` : ''} · ${points(i)} pt${points(i) === 1 ? '' : 's'}</span>` : `<strong>–</strong><span>Your score · tap +</span>`}</output>
         <button data-act="score" data-v="1" aria-label="One more stroke">+</button>
       </div>
       <button class="btn wide" data-act="${i === 17 ? 'tab' : 'next'}" data-v="card">${i === 17 ? 'View scorecard' : `Hole ${i + 2} →`}</button>
     </section>
-    </div></div>`;
+
+    ${fold(mapCard(), 'map', '', true)}
+    ${fold(planCard(i), 'plan', planDigest)}
+    ${fold(bookCard(), 'book', hz ? hz + (hz === 1 ? ' hazard' : ' hazards') : '')}
+    ${fold(`<section class="card notes">
+      <h2>Caddy’s notes</h2>
+      <dl><dt>${par(i) === 3 ? 'The hole' : 'Off the tee'}</dt><dd>${h.tee}</dd>
+      <dt>${par(i) === 3 ? 'The green' : 'Into the green'}</dt><dd>${h.approach}</dd></dl>
+      ${h.note ? `<p class="callout">${h.note}</p>` : ''}
+    </section>`, 'notes', '')}
+    ${fold(condCard(), 'cond', condDigest)}`;
+  }
+
+  /* turn a card into a fold-away section with a one-line digest in its heading */
+  function fold(html, key, digest, openByDefault) {
+    if (!html) return '';
+    const open = S.open[key] != null ? S.open[key] : !!openByDefault;
+    return html.replace('<section class="card', `<details data-fold="${key}"${open ? ' open' : ''} class="card`)
+      .replace(/<h2>([\s\S]*?)<\/h2>/, (_, t) => `<summary><h2>${t.replace(/<span class="count">[\s\S]*?<\/span>/, '').trim()}</h2><span class="digest">${digest || ''}</span></summary>`)
+      .replace(/<\/section>\s*$/, '</details>');
   }
 
   function cardView() {
@@ -820,6 +835,7 @@
   });
   /* tapping a filled-in number selects it, so typing replaces it */
   document.addEventListener('focusin', e => { if (e.target.matches('#hcp, [data-carry]')) setTimeout(() => { try { e.target.select(); } catch { /* not selectable */ } }, 0); });
+  document.addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.fold; if (k) { S.open[k] = e.target.open; save(); } }, true);
   window.addEventListener('pagehide', () => { commitFields(); save(); });
   window.addEventListener('popstate', e => { S.tab = (e.state && e.state.tab) || 'caddy'; render(false); });
 
