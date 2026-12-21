@@ -4,8 +4,9 @@ A hole-by-hole virtual caddy for the High Course at Moor Park, built as a compan
 to the Moor Park High Course mini game. It uses the same pars, stroke indexes, tees
 and club set as the game.
 
-Open `index.html` in a browser. There is no build step and no server; everything is
-saved in the browser on the device.
+Open `index.html` in a browser. There is no build step and no server. Handicap,
+clubs, distances and scores are saved in the browser on the device as you enter
+them, so they do not follow you to another phone or browser.
 
 ## What it does
 
