@@ -8,7 +8,7 @@
     tab: 'caddy', hole: 0, tee: 'yellow', hcp: 18, name: '',
     bag: [...DEFAULT_BAG], carry: {}, scores: {},
     wind: 0, windDir: 'into', windFrom: null, ground: 'normal', temp: 15, rain: false,
-    wx: null, greens: {}, pins: {}, open: {}, comp: false, welcomed: false,
+    wx: null, wxMode: 'live', groundBy: 0, greens: {}, pins: {}, open: {}, comp: false, welcomed: false,
   });
   let S = defaults();
   try { S = { ...S, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { /* first visit */ }
@@ -20,6 +20,7 @@
   S.greens = S.greens || {};
   S.pins = S.pins || {};
   S.open = S.open || {};
+  if (S.wxMode !== 'hand') S.wxMode = 'live';
   if (typeof GREENS !== 'undefined') S.greens = {};
 
   /* per-shot inputs, reset on each hole */
@@ -72,10 +73,11 @@
      With GPS and a compass wind the split follows the line to the green. */
   function windParts() {
     if (!S.wind) return { head: 0, cross: 0, auto: false };
-    const b = bearingToGreen();
+    let b = bearingToGreen(), src = 'gps';
+    if (b == null) { const g = geo(); b = g ? g.bearing : null; src = 'map'; }
     if (S.windFrom != null && b != null) {
       const r = (S.windFrom - b) * Math.PI / 180;
-      return { head: S.wind * Math.cos(r), cross: S.wind * Math.sin(r), auto: true };
+      return { head: S.wind * Math.cos(r), cross: S.wind * Math.sin(r), auto: true, src };
     }
     return { head: S.windDir === 'into' ? S.wind : S.windDir === 'down' ? -S.wind : 0,
       cross: S.windDir === 'r2l' ? S.wind : S.windDir === 'l2r' ? -S.wind : 0, auto: false };
@@ -84,12 +86,35 @@
     const w = windParts();
     return 1 + (w.head > 0 ? 0.01 : 0.005) * w.head + 0.002 * Math.abs(w.cross);
   }
-  /* about 1% of distance for every 5°C away from a 20°C day */
-  const tempFactor = () => 1 + Math.max(-0.03, Math.min(0.06, (20 - S.temp) * 0.002));
+  /* Club distances are "stock" numbers: a calm, dry day at STOCK_TEMP on level,
+     normal ground. Everything below is an adjustment away from that day. */
+  const STOCK_TEMP = 22;
+  /* about 1% of distance for every 5°C away from the stock day */
+  const tempFactor = () => 1 + Math.max(-0.03, Math.min(0.06, (STOCK_TEMP - S.temp) * 0.002));
   const airFactor = () => windFactor() * tempFactor() * (S.rain ? 1.02 : 1);
   /* how far a shot of `dist` yards into the green effectively plays */
   const playsLike = (dist, lie, slope) =>
     dist * airFactor() * (1 + 0.04 * slope) * LIE[lie] * RELEASE[S.ground];
+  /* the same sum as playsLike, itemised in whole yards so the rows add up to
+     the plays-like number exactly */
+  const SLOPE_NAME = { '-2': 'Steeply downhill', '-1': 'Downhill', 1: 'Uphill', 2: 'Steeply uphill' };
+  const LIE_NAME = { rough: 'Rough', deep: 'Deep rough', bunker: 'Sand' };
+  const RELEASE_NAME = { muddy: 'Muddy, no release on the green', firm: 'Firm, releases on landing', tight: 'Tight, releases a long way' };
+  function ledger(dist, lie, slope) {
+    const parts = [
+      [S.wind ? `Wind ${S.wind} mph, ${windWords()}` : '', windFactor()],
+      [`${S.temp}°C, ${S.temp < STOCK_TEMP ? 'colder' : 'warmer'} than stock`, tempFactor()],
+      ['Raining', S.rain ? 1.02 : 1],
+      [SLOPE_NAME[slope] || '', 1 + 0.04 * slope],
+      [LIE_NAME[lie] || '', LIE[lie]],
+      [RELEASE_NAME[S.ground] || '', RELEASE[S.ground]],
+    ];
+    let run = dist;
+    const rows = parts.filter(p => p[1] !== 1).map(([label, f]) => { const x = run * (f - 1); run *= f; return { label, x, yd: Math.round(x) }; });
+    const plays = Math.round(run), gap = plays - dist - rows.reduce((s, r) => s + r.yd, 0);
+    if (gap && rows.length) rows.reduce((m, r) => Math.abs(r.x) > Math.abs(m.x) ? r : m).yd += gap;
+    return { plays, rows: rows.filter(r => r.yd) };
+  }
   function aim(dist) {
     const c = windParts().cross, off = Math.round(dist * Math.abs(c) * 0.005);
     return off >= 2 ? `Aim ${off} yd ${c > 0 ? 'right' : 'left'}` : '';
@@ -280,12 +305,16 @@
     const d = toPin(shot.dist), need = playsLike(d, shot.lie, shot.slope);
     const r = recommend(need, shot.lie);
     if (!r) return `<p class="muted">Add some clubs in Bag to get a recommendation.</p>`;
-    const plays = Math.round(need), diff = plays - d, a = aim(d);
+    const lg = ledger(d, shot.lie, shot.slope), plays = lg.plays, diff = plays - d, a = aim(d);
     return `<div class="rec">
-      <div><small>${r.how}</small><strong>${esc(r.club.name)}</strong><span>carries ${r.club.yd} yd</span></div>
-      <div class="plays"><small>Plays like</small><strong>${plays}</strong><span>${diff ? (diff > 0 ? '+' : '−') + Math.abs(diff) + ' yd' : 'true yardage'}</span></div>
+      <div><small>${r.how}</small><strong>${esc(r.club.name)}</strong><span>stock ${r.club.yd} yd</span></div>
+      <div class="plays"><small>Plays like</small><strong>${plays}</strong><span>${diff ? (diff > 0 ? '+' : '−') + Math.abs(diff) + ' yd today' : 'true yardage'}</span></div>
     </div>
-    <p class="pinline"><i style="background:${pin().colour}"></i>${pin().name} flag, ${pin().where} pin: ${d} yd${pinOff() ? ` (${pinOff() > 0 ? '+' : '−'}${Math.abs(pinOff())} from the middle)` : ''}</p>
+    <ul class="why" aria-label="How today changes this shot from your stock numbers">
+      <li><span><i style="background:${pin().colour}"></i>${pin().name} flag, ${pin().where} pin${pinOff() ? ` (${pinOff() > 0 ? '+' : '−'}${Math.abs(pinOff())})` : ''}</span><b>${d}</b></li>
+      ${lg.rows.map(x => `<li class="${x.yd > 0 ? 'up' : 'down'}"><span>${x.label}</span><b>${x.yd > 0 ? '+' : '−'}${Math.abs(x.yd)}</b></li>`).join('')}
+      ${lg.rows.length ? '' : `<li class="flat"><span>Stock conditions: nothing to add or take off</span></li>`}
+    </ul>
     ${a ? `<p class="aim">${a} for the crosswind</p>` : ''}
     ${r.detail ? `<p class="detail">${esc(r.detail)}</p>` : ''}
     ${GROUND_TIP[S.ground] && shot.lie !== 'tee' ? `<p class="detail">${GROUND_TIP[S.ground]}</p>` : ''}`;
@@ -293,17 +322,23 @@
 
   const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
   const compass = d => COMPASS[Math.round(d / 45) % 8];
+  const wxAge = () => S.wx && S.wx.at ? Math.round((Date.now() - S.wx.at) / 60000) : null;
   function condCard() {
-    const w = windParts(), x = S.wx;
+    const w = windParts(), x = S.wx, live = S.wxMode === 'live', age = wxAge();
     let dir = '';
-    if (S.wind && w.auto) dir = `<p class="muted auto">${compass(S.windFrom)} wind, ${windWords()} on the line to the green (from GPS).</p>`;
-    else if (S.wind) dir = `<div class="row"><label>Direction</label>${seg('windDir', S.windDir, [['into', 'Into'], ['down', 'Behind'], ['l2r', 'L → R', 'Left to right'], ['r2l', 'R → L', 'Right to left']])}</div>
-      ${S.windFrom != null ? `<p class="muted auto">Blowing from the ${compass(S.windFrom)}. Pick how that sits on this hole, or turn on GPS to have it worked out.</p>` : ''}`;
+    if (S.wind && w.auto) dir = `<p class="muted auto">${compass(S.windFrom)} wind: ${windWords()} on this hole (worked out from ${w.src === 'gps' ? 'your GPS position' : 'the hole map'}). <button class="link" data-act="windhand">Set it by hand</button></p>`;
+    else if (S.wind) dir = `<div class="row"><label>Direction</label>${seg('windDir', S.windDir, [['into', 'Into'], ['down', 'Behind'], ['l2r', 'L → R', 'Left to right'], ['r2l', 'R → L', 'Right to left']])}</div>`;
+    const af = airFactor(), clubs = bag();
+    const today = clubs.some(c => Math.round(c.yd / af) !== c.yd) ? `<h3>Your clubs on this hole today</h3>
+      <ul class="today">${clubs.map(c => { const t = Math.round(c.yd / af); return `<li><span>${esc(c.short)}</span><b>${t}</b><s>${c.yd}</s></li>`; }).join('')}</ul>
+      <p class="muted auto">Carry in today’s air, with your stock number struck through. Slope and lie come on top.</p>` : '';
     return `<section class="card cond">
       <h2>Conditions</h2>
-      <button class="btn ghost wide wxbtn" data-act="weather" ${wxBusy ? 'disabled' : ''}>${wxBusy ? 'Fetching…' : 'Get live weather'}</button>
+      <div class="row"><label>Weather</label>${seg('wxmode', S.wxMode, [['live', 'Live'], ['hand', 'By hand']])}</div>
       ${wxErr ? `<p class="callout" role="alert">${wxErr}</p>` : ''}
-      ${x ? `<p class="wx">${x.time} · ${x.temp}°C · ${x.wind} mph from the ${compass(x.from)}${x.gust > x.wind + 4 ? `, gusting ${x.gust}` : ''} · ${x.rain3} mm of rain in 3 days</p>` : ''}
+      ${x ? `<p class="wx">${x.temp}°C · ${x.wind} mph from the ${compass(x.from)}${x.gust > x.wind + 4 ? `, gusting ${x.gust}` : ''} · ${x.rain3} mm of rain in 3 days
+        <span>${wxBusy ? 'Updating…' : `Moor Park at ${x.time}${age != null && age >= 60 ? `, ${Math.round(age / 60)} h old` : ''}`}${wxBusy ? '' : ` · <button class="link" data-act="weather">Refresh</button>`}</span></p>`
+        : `<p class="muted auto">${wxBusy ? 'Fetching the weather at Moor Park…' : live ? 'No live weather yet.' : 'Set today’s conditions below.'}${!wxBusy && live ? ` <button class="link" data-act="weather">Try again</button>` : ''}</p>`}
       <div class="row"><label id="lw">Wind</label>
         <div class="stepper" role="group" aria-labelledby="lw"><button data-act="wind" data-v="-2" aria-label="Less wind">−</button><output>${S.wind ? S.wind + ' mph' : 'Calm'}</output><button data-act="wind" data-v="2" aria-label="More wind">+</button></div></div>
       ${dir}
@@ -312,12 +347,13 @@
       <div class="row"><label>Rain</label>${seg('rain', S.rain, [['false', 'Dry'], ['true', 'Raining']])}</div>
       <div class="row stack"><label>Ground</label>${seg('ground', S.ground, [['muddy', 'Muddy'], ['soft', 'Soft'], ['normal', 'Normal'], ['firm', 'Firm'], ['tight', 'Tight']])}</div>
       <p class="muted auto">${condSummary()}</p>
+      ${today}
     </section>`;
   }
+  const pctWords = f => { const n = Math.round((f - 1) * 100); return n ? `${Math.abs(n)}% ${n > 0 ? 'longer' : 'shorter'}` : ''; };
   function condSummary() {
-    const pct = f => { const n = Math.round((f - 1) * 100); return n ? (n > 0 ? '+' : '−') + Math.abs(n) + '%' : 'no change'; };
-    const roll = GROUND[S.ground] * (S.rain ? 0.5 : 1);
-    return `Air (wind, temperature, rain): ${pct(airFactor())} on every shot. Run after landing: ${roll === 0 ? 'none' : roll < 0.7 ? 'very little' : roll <= 1 ? 'normal' : roll < 2 ? 'more than usual' : 'a lot'}.`;
+    const roll = GROUND[S.ground] * (S.rain ? 0.5 : 1), p = pctWords(airFactor());
+    return `Against a calm, dry ${STOCK_TEMP}°C day, shots on this hole play ${p || 'the same'} through the air. Run after landing: ${roll === 0 ? 'none' : roll < 0.7 ? 'very little' : roll <= 1 ? 'normal' : roll < 2 ? 'more than usual' : 'a lot'}.`;
   }
   function gpsBox() {
     const insecure = !window.isSecureContext || !navigator.geolocation;
@@ -375,7 +411,7 @@
     const y0 = Math.min(...ys) - 32, y1 = Math.max(...ys) + 22, h = y1 - y0;
     const minW = h / 1.75;
     if (x1 - x0 < minW) { const m = (minW - (x1 - x0)) / 2; x0 -= m; x1 += m; }
-    geoCache = { key, hm, toXY, play, box: [x0, y0, x1 - x0, h], green: play[play.length - 1], tee: play[0] };
+    geoCache = { key, hm, toXY, play, bearing: (th * 180 / Math.PI + 360) % 360, box: [x0, y0, x1 - x0, h], green: play[play.length - 1], tee: play[0] };
     return geoCache;
   }
   function along(play, d) {
@@ -556,7 +592,8 @@
     const g = geo(), p = plan(i);
     const planDigest = p ? p.steps.map(s => (s.rec ? s.rec.club : s.club).short).join(' → ') : '';
     const hz = g ? hazards(g, mapOrigin(g)).length : 0;
-    const condDigest = `${S.wind ? S.wind + ' mph' : 'Calm'} · ${S.temp}°C · ${S.ground}${S.rain ? ' · rain' : ''}`;
+    const net = Math.round((airFactor() - 1) * 100);
+    const condDigest = `${S.wind ? S.wind + ' mph' : 'Calm'} · ${S.temp}°C${S.rain ? ' · rain' : ''} · ${S.ground}${net ? ` · <b class="${net > 0 ? 'up' : 'down'}">${net > 0 ? '+' : '−'}${Math.abs(net)}%</b>` : ''}`;
     const compNote = S.comp ? `<section class="compnote"><p><strong>Competition mode.</strong> Distances only: no club advice, plays-like numbers, wind or slope.</p><button class="link" data-act="tab" data-v="bag">Change</button></section>` : '';
     return `${welcome}${compNote}
     <nav class="strip" aria-label="Holes">${strip}</nav>
@@ -591,6 +628,7 @@
       ${S.comp ? '' : `<div class="row"><label>Lie</label>${seg('lie', shot.lie, [['tee', 'Tee'], ['fairway', 'Fairway'], ['rough', 'Rough'], ['deep', 'Deep'], ['bunker', 'Sand']])}</div>
       <div class="row"><label>Slope</label>${seg('slope', shot.slope, [[-2, '↓↓', 'Steeply downhill'], [-1, '↓', 'Downhill'], [0, 'Level'], [1, '↑', 'Uphill'], [2, '↑↑', 'Steeply uphill']])}</div>`}
     </section>
+    ${S.comp ? '' : fold(condCard(), 'cond', condDigest)}
 
     <section class="card score">
       <div class="stepper big" role="group" aria-label="Strokes on hole ${i + 1}">
@@ -610,7 +648,7 @@
       <dt>${par(i) === 3 ? 'The green' : 'Into the green'}</dt><dd>${h.approach}</dd></dl>
       ${h.note ? `<p class="callout">${h.note}</p>` : ''}
     </section>`, 'notes', '')}
-    ${S.comp ? '' : fold(condCard(), 'cond', condDigest)}`;
+`;
   }
 
   /* turn a card into a fold-away section with a one-line digest in its heading */
@@ -670,7 +708,7 @@
     </section>
     <section class="card form">
       <h2>Your bag <span class="count">${S.bag.length + 1} / 14</span></h2>
-      <p class="muted">Tick the clubs you carry and enter your own carry distance in yards. Blank uses an estimate for your handicap. The putter is always in the bag.</p>
+      <p class="muted">Tick the clubs you carry and enter your stock carry in yards: a normal full swing on a calm, dry day around ${STOCK_TEMP}°C. The caddy adjusts from there for wind, temperature, rain, ground, slope and lie. Blank uses an estimate for your handicap. The putter is always in the bag.</p>
       ${list}
       <button class="btn ghost wide" data-act="resetbag">Reset to the standard set</button>
     </section>
@@ -724,8 +762,10 @@
 
   /* ---------- live weather (Open-Meteo, no key needed) ---------- */
   let wxBusy = false, wxErr = '';
-  async function fetchWeather() {
-    wxBusy = true; wxErr = ''; render(true);
+  const calm = () => { const el = document.activeElement; return !dragging && !(el && el.matches && el.matches('input')); };
+  async function fetchWeather(quiet) {
+    if (wxBusy) return;
+    wxBusy = true; wxErr = ''; if (!quiet) render(true);
     try {
       const url = 'https://api.open-meteo.com/v1/forecast?latitude=51.6295&longitude=-0.443'
         + '&current=temperature_2m,precipitation,wind_speed_10m,wind_direction_10m,wind_gusts_10m'
@@ -734,14 +774,24 @@
       if (!res.ok) throw Error(res.status);
       const j = await res.json(), c = j.current;
       const rain3 = Math.round((j.daily.precipitation_sum || []).reduce((a, b) => a + (b || 0), 0));
-      S.wx = { time: (c.time || '').slice(11, 16), temp: Math.round(c.temperature_2m), wind: Math.round(c.wind_speed_10m),
+      S.wx = { at: Date.now(), time: (c.time || '').slice(11, 16), temp: Math.round(c.temperature_2m), wind: Math.round(c.wind_speed_10m),
         from: Math.round(c.wind_direction_10m), gust: Math.round(c.wind_gusts_10m), rain3 };
       S.wind = Math.min(40, S.wx.wind); S.windFrom = S.wx.from; S.temp = S.wx.temp; S.rain = c.precipitation > 0;
-      S.ground = rain3 >= 20 ? 'muddy' : rain3 >= 8 ? 'soft' : rain3 < 1 && S.temp >= 16 ? 'firm' : 'normal';
+      /* a ground setting made by hand in the last 12 hours beats the rainfall guess */
+      if (Date.now() - (S.groundBy || 0) > 12 * 3600e3) S.ground = rain3 >= 20 ? 'muddy' : rain3 >= 8 ? 'soft' : rain3 < 1 && S.temp >= 16 ? 'firm' : 'normal';
     } catch {
-      wxErr = 'Could not fetch the weather. Check your signal, or set the conditions by hand.';
+      wxErr = S.wx ? 'Could not update the weather, so these are the last numbers. Check your signal or set them by hand.'
+        : 'Could not fetch the weather. Check your signal, or set the conditions by hand.';
     }
-    wxBusy = false; syncShot(); render(true);
+    wxBusy = false; syncShot();
+    if (!quiet || (S.tab === 'caddy' && calm())) render(true); else save();
+  }
+  /* in Live mode the weather refreshes itself when the page opens or the phone
+     wakes, at most every 30 minutes */
+  function autoWeather() {
+    if (S.wxMode !== 'live' || S.comp || document.hidden || navigator.onLine === false) return;
+    const age = wxAge();
+    if (age == null || age >= 30) fetchWeather(true);
   }
 
   /* ---------- GPS control ---------- */
@@ -782,13 +832,15 @@
     next: () => goHole(S.hole + 1),
     setup: () => { S.welcomed = true; history.pushState({ tab: 'bag' }, ''); S.tab = 'bag'; render(false); },
     dismiss: () => { S.welcomed = true; render(true); },
-    wind: v => { S.wind = Math.max(0, Math.min(40, S.wind + +v)); syncShot(); render(true); },
-    windDir: v => { S.windDir = v; S.windFrom = null; syncShot(); render(true); },
-    ground: v => { S.ground = v; syncShot(); render(true); },
-    temp: v => { S.temp = Math.max(-5, Math.min(40, S.temp + +v)); syncShot(); render(true); },
+    wind: v => { S.wind = Math.max(0, Math.min(40, S.wind + +v)); S.wxMode = 'hand'; syncShot(); render(true); },
+    windDir: v => { S.windDir = v; S.windFrom = null; S.wxMode = 'hand'; syncShot(); render(true); },
+    windhand: () => { S.windFrom = null; S.wxMode = 'hand'; syncShot(); render(true); },
+    wxmode: v => { S.wxMode = v === 'hand' ? 'hand' : 'live'; if (S.wxMode === 'live') fetchWeather(); else render(true); },
+    ground: v => { S.ground = v; S.groundBy = Date.now(); syncShot(); render(true); },
+    temp: v => { S.temp = Math.max(-5, Math.min(40, S.temp + +v)); S.wxMode = 'hand'; syncShot(); render(true); },
     pin: v => { S.pins[S.hole] = v; render(true); },
-    rain: v => { S.rain = v === 'true'; syncShot(); render(true); },
-    weather: () => fetchWeather(),
+    rain: v => { S.rain = v === 'true'; S.wxMode = 'hand'; syncShot(); render(true); },
+    weather: () => { S.wxMode = 'live'; fetchWeather(); },
     gps: () => (gps.on ? stopGps() : startGps()),
     markgreen: () => { if (gps.pos) { S.greens[S.hole] = gps.pos.map(n => +n.toFixed(6)); onFix(true); } },
     markball: () => { gps.mark = gps.mark ? null : gps.pos; render(true); },
@@ -867,5 +919,7 @@
 
   history.replaceState({ tab: 'caddy' }, '');
   goHole(S.hole);
-  window.__caddy = { hazards, mapOrigin, geo, landings, S, plan, recommend, playsLike, bag, totals, windParts, airFactor };
+  autoWeather();
+  document.addEventListener('visibilitychange', autoWeather);
+  window.__caddy = { hazards, mapOrigin, geo, landings, S, plan, recommend, playsLike, bag, totals, windParts, airFactor, ledger };
 })();

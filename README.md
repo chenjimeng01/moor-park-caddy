@@ -28,10 +28,17 @@ folds everything else away under one-line headings.
   left, and the club that fits.
 - **Yardage book** – front, middle and back of the green, and the reach and carry
   yardage for each bunker and water hazard, from the tee or from your GPS position.
-- **Conditions** – wind, temperature, rain and ground (muddy, soft, normal, firm,
-  tight). *Get live weather* fills these in from Open-Meteo for Moor Park and
-  suggests the ground from the last three days of rain. With GPS on, the compass
-  wind is worked out against your line to the green.
+- **Conditions against your stock numbers** – club distances are your stock
+  carries on a calm, dry 22°C day. Every shot shows what today adds or takes off,
+  line by line in yards: wind, temperature, rain, slope, lie and ground (muddy,
+  soft, normal, firm, tight). The Conditions card also lists what each club
+  carries in today's air.
+- **Live weather** – fetched from Open-Meteo for Moor Park when the page opens
+  and again when the phone wakes, at most every 30 minutes. It sets wind,
+  temperature and rain and suggests the ground from the last three days of rain.
+  The compass wind is turned into head and cross wind for each hole from the hole
+  map, or from your line to the green with GPS on. Changing a number by hand
+  switches the weather to *By hand* until you switch back to *Live*.
 - **Competition mode** – a switch in Bag that leaves distances only (GPS, flag,
   map, yardage book) and hides club advice, the game plan, plays-like numbers and
   conditions, in line with Rule 4.3 of the Rules of Golf. A competition's local
@@ -60,7 +67,7 @@ scorecard (Blue 7,036 / White 6,707 / Yellow 6,427 / Red 5,729 yards). Hole note
 summarise the club's hole guide.
 
 The distance adjustments are rules of thumb: about 1% per mph into the wind, 0.5%
-per mph downwind, 1% per 5°C away from 20°C, 2% in rain, 4% per step of slope and
+per mph downwind, 1% per 5°C away from 22°C (capped at 6% longer and 3% shorter), 2% in rain, 4% per step of slope and
 5–15% from rough. Ground changes how far the ball runs: none in mud, most on tight
 turf. Green positions and depths come from OpenStreetMap (© OpenStreetMap contributors,
 ODbL) and have not been checked on the ground. GPS gives the green, not the pin. The tee marker on the map is placed the card yardage back from the green along the
